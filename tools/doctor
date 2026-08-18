@@ -1,0 +1,246 @@
+#!/usr/bin/env bash
+
+set -uo pipefail
+
+PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+STRICT=0
+PASS_COUNT=0
+WARN_COUNT=0
+FAIL_COUNT=0
+INFO_COUNT=0
+
+if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then
+    COLOR_PASS='\033[32m'
+    COLOR_WARN='\033[33m'
+    COLOR_FAIL='\033[31m'
+    COLOR_INFO='\033[36m'
+    COLOR_RESET='\033[0m'
+else
+    COLOR_PASS=''
+    COLOR_WARN=''
+    COLOR_FAIL=''
+    COLOR_INFO=''
+    COLOR_RESET=''
+fi
+
+usage() {
+    printf '%s\n' 'GX-Gaming development environment doctor'
+    printf '%s\n' ''
+    printf '%s\n' 'Usage: tools/doctor [--strict] [--help]'
+    printf '%s\n' ''
+    printf '%s\n' '  --strict  Treat warnings as a non-zero result.'
+    printf '%s\n' '  --help    Show this help.'
+}
+
+pass() {
+    PASS_COUNT=$((PASS_COUNT + 1))
+    printf '%b[PASS]%b %s\n' "$COLOR_PASS" "$COLOR_RESET" "$1"
+}
+
+warn() {
+    WARN_COUNT=$((WARN_COUNT + 1))
+    printf '%b[WARN]%b %s\n' "$COLOR_WARN" "$COLOR_RESET" "$1"
+}
+
+fail() {
+    FAIL_COUNT=$((FAIL_COUNT + 1))
+    printf '%b[FAIL]%b %s\n' "$COLOR_FAIL" "$COLOR_RESET" "$1"
+}
+
+info() {
+    INFO_COUNT=$((INFO_COUNT + 1))
+    printf '%b[INFO]%b %s\n' "$COLOR_INFO" "$COLOR_RESET" "$1"
+}
+
+has_command() {
+    command -v "$1" >/dev/null 2>&1
+}
+
+for argument in "$@"; do
+    case "$argument" in
+        --strict)
+            STRICT=1
+            ;;
+        --help|-h)
+            usage
+            exit 0
+            ;;
+        *)
+            printf 'Unknown argument: %s\n\n' "$argument" >&2
+            usage >&2
+            exit 2
+            ;;
+    esac
+done
+
+printf '%s\n' 'GX-Gaming Doctor'
+printf '%s\n' "Project: $PROJECT_ROOT"
+printf '%s\n\n' '----------------------------------------'
+
+OS_NAME="$(uname -s 2>/dev/null || printf 'unknown')"
+OS_ARCH="$(uname -m 2>/dev/null || printf 'unknown')"
+info "System: $OS_NAME $OS_ARCH"
+
+if has_command bash; then
+    pass "Bash: ${BASH_VERSION:-available}"
+else
+    fail 'Bash is required to run project utilities.'
+fi
+
+if has_command git; then
+    GIT_VERSION="$(git --version 2>/dev/null || printf 'unknown')"
+    pass "Git: $GIT_VERSION"
+
+    if git -C "$PROJECT_ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+        BRANCH="$(git -C "$PROJECT_ROOT" branch --show-current 2>/dev/null || true)"
+        pass "Git repository: ${BRANCH:-detached HEAD}"
+
+        if [[ -n "$(git -C "$PROJECT_ROOT" status --porcelain 2>/dev/null)" ]]; then
+            warn 'Git working tree has uncommitted changes.'
+        else
+            pass 'Git working tree is clean.'
+        fi
+
+        if git -C "$PROJECT_ROOT" remote get-url origin >/dev/null 2>&1; then
+            ORIGIN_URL="$(git -C "$PROJECT_ROOT" remote get-url origin 2>/dev/null)"
+            pass "Git origin: $ORIGIN_URL"
+        else
+            warn 'Git origin is not configured; add the GitLab repository before publishing.'
+        fi
+    else
+        fail 'Current project is not a Git repository.'
+    fi
+else
+    fail 'Git is required.'
+fi
+
+REQUIRED_NODE_MAJOR=22
+if [[ -f "$PROJECT_ROOT/.nvmrc" ]]; then
+    NVMRC_VALUE="$(tr -d '[:space:]' < "$PROJECT_ROOT/.nvmrc")"
+    case "$NVMRC_VALUE" in
+        ''|*[!0-9.]*)
+            warn ".nvmrc has an unsupported value: $NVMRC_VALUE"
+            ;;
+        *)
+            REQUIRED_NODE_MAJOR="${NVMRC_VALUE%%.*}"
+            ;;
+    esac
+fi
+
+if has_command node; then
+    NODE_VERSION="$(node --version 2>/dev/null || printf 'unknown')"
+    NODE_NUMBER="${NODE_VERSION#v}"
+    NODE_MAJOR="${NODE_NUMBER%%.*}"
+
+    if [[ "$NODE_MAJOR" =~ ^[0-9]+$ ]] && (( NODE_MAJOR >= REQUIRED_NODE_MAJOR )); then
+        pass "Node.js: $NODE_VERSION (required major >= $REQUIRED_NODE_MAJOR)"
+    else
+        fail "Node.js $REQUIRED_NODE_MAJOR or newer is required; found $NODE_VERSION."
+    fi
+
+    if [[ "$NODE_MAJOR" =~ ^[0-9]+$ ]] && (( NODE_MAJOR % 2 != 0 )); then
+        warn 'An odd Node.js major is not an LTS baseline; prefer the version in .nvmrc.'
+    fi
+else
+    fail "Node.js $REQUIRED_NODE_MAJOR or newer is required."
+fi
+
+if has_command npm; then
+    NPM_VERSION="$(npm --version 2>/dev/null || printf 'unknown')"
+    pass "npm: $NPM_VERSION"
+else
+    fail 'npm is required.'
+fi
+
+if [[ -f "$PROJECT_ROOT/web/package.json" ]]; then
+    pass 'Web package manifest exists.'
+
+    if [[ -f "$PROJECT_ROOT/web/package-lock.json" ]]; then
+        pass 'Web dependency lock file exists.'
+    else
+        warn 'web/package-lock.json is missing; production dependencies are not locked.'
+    fi
+
+    if [[ -d "$PROJECT_ROOT/web/node_modules" ]]; then
+        pass 'Web dependencies are installed.'
+    else
+        warn 'Web dependencies are not installed; run npm ci in web/ after scaffolding.'
+    fi
+else
+    info 'Web package manifest is not present yet; this is expected before Roadmap Phase 0.'
+fi
+
+BROWSER_COMMAND=''
+for candidate in google-chrome-stable google-chrome chromium chromium-browser microsoft-edge-stable microsoft-edge; do
+    if has_command "$candidate"; then
+        BROWSER_COMMAND="$candidate"
+        break
+    fi
+done
+
+if [[ -n "$BROWSER_COMMAND" ]]; then
+    BROWSER_VERSION="$($BROWSER_COMMAND --version 2>/dev/null || printf 'version unavailable')"
+    pass "Chromium browser: $BROWSER_VERSION"
+else
+    warn 'Chrome, Edge, or Chromium was not found in PATH; a WebHID-capable browser is required for device testing.'
+fi
+
+if has_command openssl; then
+    OPENSSL_VERSION="$(openssl version 2>/dev/null || printf 'unknown')"
+    pass "TLS utility: $OPENSSL_VERSION"
+else
+    info 'OpenSSL was not found; localhost development can continue, but custom HTTPS testing needs a certificate tool.'
+fi
+
+if [[ "$OS_NAME" == 'Linux' ]]; then
+    if has_command udevadm; then
+        pass 'udev tooling is available.'
+    else
+        warn 'udevadm was not found; Linux HID permission diagnostics will be limited.'
+    fi
+
+    HIDRAW_FOUND=0
+    HIDRAW_READABLE=0
+    for hidraw_device in /dev/hidraw*; do
+        [[ -e "$hidraw_device" ]] || continue
+        HIDRAW_FOUND=1
+        if [[ -r "$hidraw_device" && -w "$hidraw_device" ]]; then
+            HIDRAW_READABLE=1
+            break
+        fi
+    done
+
+    if (( HIDRAW_FOUND == 0 )); then
+        info 'No hidraw device is currently connected.'
+    elif (( HIDRAW_READABLE == 1 )); then
+        pass 'At least one hidraw device is readable and writable.'
+    else
+        warn 'hidraw devices exist but are not readable/writable; a project udev rule may be required.'
+    fi
+fi
+
+if has_command df; then
+    AVAILABLE_KB="$(df -Pk "$PROJECT_ROOT" 2>/dev/null | awk 'NR == 2 { print $4 }')"
+    if [[ "$AVAILABLE_KB" =~ ^[0-9]+$ ]]; then
+        if (( AVAILABLE_KB >= 1048576 )); then
+            AVAILABLE_GB=$((AVAILABLE_KB / 1048576))
+            pass "Workspace disk space: approximately ${AVAILABLE_GB} GiB available."
+        else
+            warn 'Less than 1 GiB is available in the workspace.'
+        fi
+    fi
+fi
+
+printf '%s\n\n' '----------------------------------------'
+printf 'Summary: %d pass, %d warning, %d failure, %d info\n' \
+    "$PASS_COUNT" "$WARN_COUNT" "$FAIL_COUNT" "$INFO_COUNT"
+
+if (( FAIL_COUNT > 0 )); then
+    exit 1
+fi
+
+if (( STRICT == 1 && WARN_COUNT > 0 )); then
+    exit 2
+fi
+
+exit 0

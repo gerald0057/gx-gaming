@@ -20,7 +20,16 @@ GX-Gaming 是面向电竞键鼠及后续音频设备的 Web 配置平台。
 - [UI 与交互规范](docs/architecture/ui-design.md)
 - [部署方案](docs/architecture/deployment.md)
 - [安全边界](docs/architecture/security.md)
+- [本地开发环境与 Doctor](docs/development/environment.md)
 - [Roadmap 总览](docs/roadmap/README.md)
+
+## 环境检查
+
+```text
+tools/doctor
+```
+
+该工具只执行只读诊断，不安装依赖或修改系统配置。
 
 ## 目录结构
 
