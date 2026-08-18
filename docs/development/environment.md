@@ -28,13 +28,16 @@ tools/doctor --help
 
 ## 当前基线
 
-- Node.js：22 或更新的稳定偶数版本。
-- npm：随 Node.js 安装。
+- Node.js：22.12 或更新的稳定偶数版本。
+- Vue：3.5.x。
+- Vite：8.x。
+- TypeScript：6.0.x；待 ESLint 工具链正式支持后再评估 TypeScript 7。
+- npm：使用 lockfile 固定完整依赖树。
 - Git：能够读取和提交当前仓库。
 - 浏览器：支持 WebHID 的 Chrome、Edge 或 Chromium 桌面版。
 - Linux 真机调试：可能需要针对 GX VID/PID 的 udev 规则。
 
-具体前端依赖将在 Roadmap Phase 0 建立 `web/package.json` 后由 lockfile 固定。
+具体版本以 `web/package.json` 和 `web/package-lock.json` 为准。
 
 ## 结果解释
 

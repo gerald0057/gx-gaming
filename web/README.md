@@ -1,6 +1,29 @@
 # Web
 
-Vue Web 应用的预留目录。本阶段不包含实现代码。
+GX-Gaming Vue 3 Web 配置应用。当前使用 Mock Transport 开发设备中心和鼠标配置体验，尚未接入真实 WebHID。
+
+## 开发命令
+
+```text
+npm ci
+npm run dev
+```
+
+## 质量检查
+
+```text
+npm run format:check
+npm run lint
+npm run typecheck
+npm run test:unit
+npm run build
+```
+
+E2E 测试默认使用本机 Chrome：
+
+```text
+npm run test:e2e
+```
 
 ```text
 web/

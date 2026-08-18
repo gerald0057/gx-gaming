@@ -7,9 +7,9 @@ GX-Gaming 是面向电竞键鼠及后续音频设备的 Web 配置平台。
 ## 当前状态
 
 - 已完成基础目录规划和方案文档。
+- Phase 0 正在执行：Vue 工程、Mock Transport、测试和 GitLab CI 已建立。
 - 当前部署目标为 GitLab Pages。
 - 架构保证同一份静态构建产物可迁移到独立服务器。
-- 本阶段不包含实现代码、依赖清单和 CI 配置。
 - 首个设备品类为鼠标；键盘和电竞麦克风只保留扩展边界。
 
 ## 方案入口
@@ -30,6 +30,24 @@ tools/doctor
 ```
 
 该工具只执行只读诊断，不安装依赖或修改系统配置。
+
+## Web 开发
+
+```text
+cd web
+npm ci
+npm run dev
+```
+
+生产校验：
+
+```text
+npm run format:check
+npm run lint
+npm run typecheck
+npm run test:unit
+npm run build
+```
 
 ## 目录结构
 

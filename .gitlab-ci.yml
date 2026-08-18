@@ -1,0 +1,49 @@
+default:
+  image: node:22-alpine
+
+stages:
+  - verify
+  - deploy
+
+variables:
+  NPM_CONFIG_CACHE: "$CI_PROJECT_DIR/.npm"
+
+verify-web:
+  stage: verify
+  cache:
+    key:
+      files:
+        - web/package-lock.json
+    paths:
+      - .npm/
+  script:
+    - tools/doctor
+    - cd web
+    - npm ci --prefer-offline
+    - npm run format:check
+    - npm run lint
+    - npm run typecheck
+    - npm run test:unit
+    - npm run build
+  artifacts:
+    expire_in: 7 days
+    paths:
+      - web/dist/
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH'
+
+deploy-pages:
+  stage: deploy
+  needs:
+    - job: verify-web
+      artifacts: true
+  script:
+    - test -f web/dist/index.html
+  pages:
+    publish: web/dist
+  environment:
+    name: production
+    url: $CI_PAGES_URL
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
