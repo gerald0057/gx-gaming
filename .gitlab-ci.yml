@@ -1,5 +1,7 @@
 default:
   image: node:22
+  tags:
+    - my-gitlab-runner
 
 stages:
   - verify
