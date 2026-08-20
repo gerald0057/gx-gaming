@@ -33,15 +33,17 @@ verify-web:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_COMMIT_BRANCH'
 
-deploy-pages:
+pages:
   stage: deploy
   needs:
     - job: verify-web
       artifacts: true
   script:
     - test -f web/dist/index.html
-  pages:
-    publish: web/dist
+    - mv web/dist public
+  artifacts:
+    paths:
+      - public/
   environment:
     name: production
     url: $CI_PAGES_URL
