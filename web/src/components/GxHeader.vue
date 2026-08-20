@@ -3,6 +3,7 @@ import type { ConnectionState } from '../device/models';
 
 defineProps<{
   state: ConnectionState;
+  connectedCount: number;
   deviceName?: string | undefined;
 }>();
 
@@ -23,7 +24,9 @@ const stateLabels: Record<ConnectionState, string> = {
 
     <div class="gx-header__status" :data-state="state">
       <span class="gx-header__status-dot" aria-hidden="true"></span>
-      <span>{{ deviceName ?? 'DEVICE' }}</span>
+      <span>{{ connectedCount }} DEVICE{{ connectedCount === 1 ? '' : 'S' }}</span>
+      <span class="gx-header__divider">/</span>
+      <span>{{ deviceName ?? 'NO SELECTION' }}</span>
       <strong>{{ stateLabels[state] }}</strong>
     </div>
   </header>
@@ -78,6 +81,10 @@ const stateLabels: Record<ConnectionState, string> = {
 .gx-header__status strong {
   color: var(--gx-text-primary);
   font-weight: 600;
+}
+
+.gx-header__divider {
+  color: #454545;
 }
 
 .gx-header__status-dot {

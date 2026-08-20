@@ -11,7 +11,7 @@ Roadmap 按可独立验收的阶段拆分。每个阶段使用独立文档，完
 | [Phase 4](phase-4-mouse-features.md) | 完整鼠标功能 | Profile、按键映射和宏 |
 | [Phase 5](phase-5-gitlab-release.md) | GitLab 正式发布 | HTTPS、CI/CD、发布与回滚 |
 | [Phase 6](phase-6-server-readiness.md) | 服务器迁移准备 | 同产物跨托管环境验证 |
-| [Phase 7](phase-7-device-expansion.md) | 品类扩展 | 键盘和电竞麦克风框架 |
+| [Phase 7](phase-7-device-expansion.md) | 品类扩展 | 键盘、无线麦和电竞耳机框架 |
 
 ## 全局原则
 

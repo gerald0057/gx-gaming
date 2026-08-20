@@ -1,129 +1,243 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import DeviceCard from '../components/DeviceCard.vue';
+import DeviceCategoryPreview from '../components/DeviceCategoryPreview.vue';
+import DeviceInstanceSelector from '../components/DeviceInstanceSelector.vue';
 import GxHeader from '../components/GxHeader.vue';
+import { createDeviceRegistry } from '../device/device-registry';
 import type {
   ConnectionState,
+  DeviceCatalogItem,
   DeviceKind,
-  DeviceSnapshot,
   MouseConfiguration,
 } from '../device/models';
 import MouseWorkspace from '../features/mouse/MouseWorkspace.vue';
-import { MockTransport } from '../transport/mock-transport';
+import { createMockTransports } from '../transport/mock-transport';
 
-const transport = new MockTransport();
-const connectionState = ref<ConnectionState>('connecting');
-const selectedDevice = ref<DeviceKind>('mouse');
-const snapshot = ref<DeviceSnapshot>();
-const configuration = ref<MouseConfiguration>();
-const dirty = ref(false);
-const saving = ref(false);
-const errorMessage = ref('');
+const deviceCatalog: readonly DeviceCatalogItem[] = [
+  {
+    kind: 'mouse',
+    index: '01',
+    title: 'Gaming Mouse',
+    subtitle: 'Precision / Response / Control',
+    capabilityLabel: 'CPI · POLLING · BUTTONS · MACROS',
+    status: 'available',
+  },
+  {
+    kind: 'keyboard',
+    index: '02',
+    title: 'Gaming Keyboard',
+    subtitle: 'Actuation / Layers / Rapid Trigger',
+    capabilityLabel: 'KEYMAP · ACTUATION · LIGHTING · MACROS',
+    status: 'planned',
+  },
+  {
+    kind: 'wireless-mic',
+    index: '03',
+    title: 'Wireless Mic',
+    subtitle: 'Voice / Wireless / Monitor',
+    capabilityLabel: 'GAIN · RF LINK · MONITOR · NOISE CONTROL',
+    status: 'planned',
+  },
+  {
+    kind: 'headset',
+    index: '04',
+    title: 'Gaming Headset',
+    subtitle: 'Spatial / Voice / Immersion',
+    capabilityLabel: 'EQ · SPATIAL · SIDETONE · WIRELESS',
+    status: 'planned',
+  },
+];
 
-const connect = async (): Promise<void> => {
-  connectionState.value = 'connecting';
-  errorMessage.value = '';
+const registry = createDeviceRegistry(createMockTransports());
+const selectedKind = ref<DeviceKind>('mouse');
+const selectedDeviceId = ref(registry.sessions.value[0]?.device.id ?? '');
+const pairNotice = ref('');
+let pairNoticeTimer: number | undefined;
 
-  try {
-    const connectedSnapshot = await transport.connect();
-    snapshot.value = connectedSnapshot;
-    configuration.value = { ...connectedSnapshot.configuration };
-    connectionState.value = 'ready';
-  } catch (error) {
-    connectionState.value = 'error';
-    errorMessage.value = error instanceof Error ? error.message : 'Unable to connect to device.';
+const currentCatalogItem = computed(
+  () => deviceCatalog.find(({ kind }) => kind === selectedKind.value) ?? deviceCatalog[0]!,
+);
+const categorySessions = computed(() =>
+  registry.sessions.value.filter(({ device }) => device.kind === selectedKind.value),
+);
+const selectedSession = computed(() =>
+  registry.sessions.value.find(({ device }) => device.id === selectedDeviceId.value),
+);
+const connectionState = computed<ConnectionState>(() => {
+  if (registry.sessions.value.some((session) => session.connectionState === 'connecting')) {
+    return 'connecting';
   }
+  if (registry.connectedCount.value > 0) {
+    return 'ready';
+  }
+  if (registry.sessions.value.some((session) => session.connectionState === 'error')) {
+    return 'error';
+  }
+  return 'disconnected';
+});
+
+const isDeviceKind = (value: string | undefined): value is DeviceKind =>
+  deviceCatalog.some(({ kind }) => kind === value);
+
+const writeRoute = (): void => {
+  const deviceSegment = selectedDeviceId.value ? `/${selectedDeviceId.value}` : '';
+  window.history.replaceState(null, '', `#/devices/${selectedKind.value}${deviceSegment}`);
 };
 
-const updateConfiguration = async (nextConfiguration: MouseConfiguration): Promise<void> => {
-  configuration.value = nextConfiguration;
-  dirty.value = true;
-  await transport.applyMouseConfiguration(nextConfiguration);
+const readRoute = (): void => {
+  const [kind, deviceId] = window.location.hash.replace(/^#\/devices\/?/, '').split('/');
+  if (isDeviceKind(kind)) {
+    selectedKind.value = kind;
+  }
+
+  const matchingSessions = registry.sessions.value.filter(
+    ({ device }) => device.kind === selectedKind.value,
+  );
+  selectedDeviceId.value = matchingSessions.some(({ device }) => device.id === deviceId)
+    ? (deviceId ?? '')
+    : (matchingSessions[0]?.device.id ?? '');
+};
+
+const selectKind = (kind: DeviceKind): void => {
+  selectedKind.value = kind;
+  const matchingSessions = registry.sessions.value.filter(({ device }) => device.kind === kind);
+  if (!matchingSessions.some(({ device }) => device.id === selectedDeviceId.value)) {
+    selectedDeviceId.value = matchingSessions[0]?.device.id ?? '';
+  }
+  writeRoute();
+};
+
+const selectDevice = (deviceId: string): void => {
+  selectedDeviceId.value = deviceId;
+  writeRoute();
+};
+
+const updateConfiguration = async (configuration: MouseConfiguration): Promise<void> => {
+  if (selectedSession.value) {
+    await registry.updateMouseConfiguration(selectedSession.value.device.id, configuration);
+  }
 };
 
 const saveConfiguration = async (): Promise<void> => {
-  if (!configuration.value || !dirty.value) {
-    return;
-  }
-
-  saving.value = true;
-  try {
-    configuration.value = await transport.commitMouseConfiguration(configuration.value);
-    dirty.value = false;
-  } finally {
-    saving.value = false;
+  if (selectedSession.value) {
+    await registry.saveMouseConfiguration(selectedSession.value.device.id);
   }
 };
 
-onMounted(connect);
+const showPairNotice = (): void => {
+  pairNotice.value = 'WEBHID PAIRING RESERVED · MOCK DEVICES ACTIVE';
+  window.clearTimeout(pairNoticeTimer);
+  pairNoticeTimer = window.setTimeout(() => {
+    pairNotice.value = '';
+  }, 3200);
+};
+
+onMounted(async () => {
+  readRoute();
+  window.addEventListener('hashchange', readRoute);
+  await registry.initialize();
+  readRoute();
+  writeRoute();
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener('hashchange', readRoute);
+  window.clearTimeout(pairNoticeTimer);
+});
 </script>
 
 <template>
   <div id="top" class="app-shell">
-    <GxHeader :state="connectionState" :device-name="snapshot?.device.model" />
+    <GxHeader
+      :state="connectionState"
+      :connected-count="registry.connectedCount.value"
+      :device-name="selectedSession?.device.name"
+    />
 
     <main>
       <section class="hero" aria-labelledby="hero-title">
-        <div class="hero__eyebrow">GX DEVICE CONTROL / 2026</div>
+        <div class="hero__eyebrow">GX DEVICE CONTROL / MULTI-DEVICE SYSTEM</div>
         <h1 id="hero-title">YOUR GEAR.<br /><span>YOUR RULES.</span></h1>
-        <p>Precision hardware, configured directly in your browser.</p>
+        <p>One control surface. Every connected device. Zero context loss.</p>
       </section>
 
       <section class="device-section" aria-labelledby="device-section-title">
         <div class="section-title-row">
           <div>
-            <span>DEVICE CENTER</span>
-            <h2 id="device-section-title">Choose your gear</h2>
+            <span>DEVICE ECOSYSTEM</span>
+            <h2 id="device-section-title">Select a system</h2>
           </div>
-          <span class="demo-badge">MOCK MODE</span>
+          <div class="section-status">
+            <span>{{ registry.connectedCount.value.toString().padStart(2, '0') }} ONLINE</span>
+            <span>MOCK MODE</span>
+          </div>
         </div>
 
-        <div class="device-grid">
+        <div class="device-deck">
           <DeviceCard
-            kind="mouse"
-            title="Gaming Mouse"
-            subtitle="Precision / Response / Control"
-            :active="selectedDevice === 'mouse'"
-            @select="selectedDevice = $event"
-          />
-          <DeviceCard
-            kind="keyboard"
-            title="Gaming Keyboard"
-            subtitle="Keys / Layers / Rapid Trigger"
-            disabled
-          />
-          <DeviceCard
-            kind="audio"
-            title="Gaming Mic"
-            subtitle="Voice / Monitor / Lighting"
-            disabled
+            v-for="item in deviceCatalog"
+            :key="item.kind"
+            :kind="item.kind"
+            :index="item.index"
+            :title="item.title"
+            :subtitle="item.subtitle"
+            :capability-label="item.capabilityLabel"
+            :device-count="
+              registry.sessions.value.filter(({ device }) => device.kind === item.kind).length
+            "
+            :active="selectedKind === item.kind"
+            :planned="item.status === 'planned'"
+            @select="selectKind"
           />
         </div>
       </section>
 
-      <div v-if="connectionState === 'connecting'" class="loading-panel">
-        CONNECTING MOCK DEVICE
+      <DeviceInstanceSelector
+        :kind="selectedKind"
+        :sessions="categorySessions"
+        :selected-device-id="selectedDeviceId"
+        @select="selectDevice"
+        @pair="showPairNotice"
+      />
+
+      <Transition name="notice">
+        <div v-if="pairNotice" class="pair-notice" role="status">{{ pairNotice }}</div>
+      </Transition>
+
+      <div
+        v-if="selectedKind === 'mouse' && selectedSession?.connectionState === 'connecting'"
+        class="loading-panel"
+      >
+        CONNECTING {{ selectedSession.device.model }}
       </div>
 
-      <div v-else-if="connectionState === 'error'" class="error-panel">
-        <span>{{ errorMessage }}</span>
-        <button type="button" @click="connect">RETRY</button>
+      <div
+        v-else-if="selectedKind === 'mouse' && selectedSession?.connectionState === 'error'"
+        class="error-panel"
+      >
+        <span>{{ selectedSession.errorMessage }}</span>
+        <button type="button" @click="registry.initialize">RETRY</button>
       </div>
 
       <MouseWorkspace
-        v-else-if="snapshot && configuration && selectedDevice === 'mouse'"
-        :capabilities="snapshot.capabilities"
-        :configuration="configuration"
-        :dirty="dirty"
-        :saving="saving"
+        v-else-if="selectedKind === 'mouse' && selectedSession"
+        :key="selectedSession.device.id"
+        :device="selectedSession.device"
+        :capabilities="selectedSession.capabilities"
+        :configuration="selectedSession.configuration"
+        :dirty="selectedSession.dirty"
+        :saving="selectedSession.saving"
         @update="updateConfiguration"
         @save="saveConfiguration"
       />
+
+      <DeviceCategoryPreview v-else :item="currentCatalogItem" />
     </main>
 
     <footer>
       <span>GX-Gaming / Web Configurator</span>
-      <span>PHASE 0 · MOCK TRANSPORT</span>
+      <span>MULTI-DEVICE CORE · MOCK TRANSPORT</span>
     </footer>
   </div>
 </template>
@@ -134,18 +248,18 @@ onMounted(connect);
 }
 
 main {
-  width: min(1380px, calc(100% - 56px));
+  width: min(1480px, calc(100% - 56px));
   margin: 0 auto;
-  padding: 72px 0 90px;
+  padding: 64px 0 90px;
 }
 
 .hero {
-  padding: clamp(42px, 7vw, 96px) 0 clamp(70px, 9vw, 120px);
+  padding: clamp(38px, 6vw, 80px) 0 clamp(58px, 7vw, 96px);
 }
 
 .hero__eyebrow,
 .section-title-row > div > span,
-.demo-badge,
+.section-status,
 footer {
   color: var(--gx-text-muted);
   font-family: var(--gx-font-mono);
@@ -156,7 +270,7 @@ footer {
 .hero h1 {
   max-width: 980px;
   margin: 24px 0 20px;
-  font-size: clamp(3.6rem, 10vw, 9.5rem);
+  font-size: clamp(3.6rem, 9vw, 8.8rem);
   font-weight: 650;
   letter-spacing: -0.075em;
   line-height: 0.8;
@@ -174,7 +288,7 @@ footer {
 }
 
 .device-section {
-  margin-bottom: 28px;
+  margin-bottom: 0;
 }
 
 .section-title-row {
@@ -190,16 +304,26 @@ footer {
   font-weight: 500;
 }
 
-.demo-badge {
+.section-status {
+  display: flex;
+  gap: 8px;
+}
+
+.section-status span {
   padding: 8px 11px;
   border: 1px solid var(--gx-border);
   border-radius: 999px;
 }
 
-.device-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 14px;
+.device-deck {
+  display: flex;
+  gap: 12px;
+  align-items: stretch;
+}
+
+.device-deck:hover :deep(.device-card:not(:hover):not(.device-card--active)) {
+  flex-grow: 0.86;
+  opacity: 0.58;
 }
 
 .loading-panel,
@@ -227,29 +351,57 @@ footer {
   color: var(--gx-text-primary);
 }
 
+.pair-notice {
+  position: fixed;
+  right: 28px;
+  bottom: 28px;
+  z-index: 30;
+  padding: 13px 16px;
+  border: 1px solid var(--gx-text-primary);
+  background: #0b0b0b;
+  font-family: var(--gx-font-mono);
+  font-size: 0.64rem;
+  letter-spacing: 0.1em;
+  box-shadow: 0 18px 44px rgb(0 0 0 / 55%);
+}
+
+.notice-enter-active,
+.notice-leave-active {
+  transition:
+    opacity 180ms ease,
+    transform 180ms ease;
+}
+
+.notice-enter-from,
+.notice-leave-to {
+  opacity: 0;
+  transform: translateY(8px);
+}
+
 footer {
   display: flex;
   justify-content: space-between;
-  width: min(1380px, calc(100% - 56px));
+  width: min(1480px, calc(100% - 56px));
   margin: 0 auto;
   padding: 28px 0 34px;
   border-top: 1px solid var(--gx-border);
 }
 
-@media (max-width: 820px) {
-  .device-grid {
-    grid-template-columns: 1fr;
+@media (max-width: 1120px) {
+  .device-deck {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .hero h1 {
-    line-height: 0.88;
+  .device-deck :deep(.device-card) {
+    min-height: 300px;
   }
 }
 
-@media (max-width: 540px) {
+@media (max-width: 640px) {
   main,
   footer {
-    width: min(100% - 32px, 1380px);
+    width: min(100% - 32px, 1480px);
   }
 
   main {
@@ -258,11 +410,28 @@ footer {
 
   .hero h1 {
     font-size: 3.25rem;
+    line-height: 0.88;
   }
 
+  .device-deck {
+    display: flex;
+    margin-right: -16px;
+    padding-right: 16px;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+  }
+
+  .device-deck :deep(.device-card) {
+    flex: 0 0 min(82vw, 310px);
+    min-width: min(82vw, 310px);
+    scroll-snap-align: start;
+  }
+
+  .section-title-row,
   footer {
-    gap: 12px;
+    align-items: flex-start;
     flex-direction: column;
+    gap: 16px;
   }
 }
 </style>

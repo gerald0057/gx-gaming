@@ -7,8 +7,11 @@ describe('DeviceCard', () => {
     const wrapper = mount(DeviceCard, {
       props: {
         kind: 'mouse',
+        index: '01',
         title: 'Gaming Mouse',
         subtitle: 'Precision',
+        capabilityLabel: 'CPI / POLLING',
+        deviceCount: 2,
       },
     });
 
@@ -17,18 +20,22 @@ describe('DeviceCard', () => {
     expect(wrapper.emitted('select')).toEqual([['mouse']]);
   });
 
-  it('does not emit selection for a future device', async () => {
+  it('keeps a planned category selectable for preview', async () => {
     const wrapper = mount(DeviceCard, {
       props: {
         kind: 'keyboard',
+        index: '02',
         title: 'Gaming Keyboard',
         subtitle: 'Coming soon',
-        disabled: true,
+        capabilityLabel: 'KEYMAP / RAPID TRIGGER',
+        deviceCount: 0,
+        planned: true,
       },
     });
 
     await wrapper.trigger('click');
 
-    expect(wrapper.emitted('select')).toBeUndefined();
+    expect(wrapper.emitted('select')).toEqual([['keyboard']]);
+    expect(wrapper.text()).toContain('SYSTEM PREVIEW');
   });
 });

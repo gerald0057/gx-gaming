@@ -1,6 +1,6 @@
 # Web
 
-GX-Gaming Vue 3 Web 配置应用。当前使用 Mock Transport 开发设备中心和鼠标配置体验，尚未接入真实 WebHID。
+GX-Gaming Vue 3 Web 配置应用。当前使用 Mock Transport 开发四类设备中心、多设备实例选择和鼠标配置体验，尚未接入真实 WebHID。
 
 ## 开发命令
 
@@ -33,7 +33,8 @@ web/
 │   ├── features/
 │   │   ├── mouse/           鼠标功能
 │   │   ├── keyboard/        键盘扩展
-│   │   └── audio/           电竞麦克风扩展
+│   │   ├── wireless-mic/    无线麦扩展
+│   │   └── headset/         电竞耳机扩展
 │   ├── device/              设备领域模型
 │   ├── protocol/            TypeScript 协议实现
 │   ├── transport/           WebHID 与 Mock Transport

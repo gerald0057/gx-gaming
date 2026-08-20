@@ -1,12 +1,16 @@
 <script setup lang="ts">
 import type { DeviceKind } from '../device/models';
+import DeviceVisual from './DeviceVisual.vue';
 
 const props = defineProps<{
   kind: DeviceKind;
   title: string;
   subtitle: string;
+  capabilityLabel: string;
+  index: string;
+  deviceCount: number;
   active?: boolean;
-  disabled?: boolean;
+  planned?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -14,48 +18,34 @@ const emit = defineEmits<{
 }>();
 
 const select = (): void => {
-  if (!props.disabled) {
-    emit('select', props.kind);
-  }
+  emit('select', props.kind);
 };
 </script>
 
 <template>
   <button
     class="device-card"
-    :class="{ 'device-card--active': active }"
-    :disabled="disabled"
+    :class="{ 'device-card--active': active, 'device-card--planned': planned }"
+    :aria-pressed="active"
     type="button"
     @click="select"
   >
-    <span class="device-card__index"
-      >0{{ kind === 'mouse' ? 1 : kind === 'keyboard' ? 2 : 3 }}</span
-    >
+    <span class="device-card__index">{{ index }}</span>
 
     <span class="device-card__visual" aria-hidden="true">
-      <svg v-if="kind === 'mouse'" viewBox="0 0 160 120">
-        <path d="M80 9c-25 0-40 20-40 48v16c0 25 15 39 40 39s40-14 40-39V57C120 29 105 9 80 9Z" />
-        <path d="M80 10v39" />
-        <rect x="74" y="25" width="12" height="22" rx="6" />
-      </svg>
-      <svg v-else-if="kind === 'keyboard'" viewBox="0 0 160 120">
-        <rect x="16" y="35" width="128" height="58" rx="6" />
-        <path d="M28 48h104M28 61h104M28 74h104M43 86h74" />
-      </svg>
-      <svg v-else viewBox="0 0 160 120">
-        <rect x="60" y="14" width="40" height="65" rx="20" />
-        <path d="M48 59v2c0 20 12 31 32 31s32-11 32-31v-2M80 92v16M62 108h36" />
-      </svg>
+      <DeviceVisual :kind="kind" />
     </span>
 
     <span class="device-card__copy">
       <strong>{{ title }}</strong>
       <span>{{ subtitle }}</span>
+      <small>{{ capabilityLabel }}</small>
     </span>
 
-    <span class="device-card__state">{{
-      disabled ? 'COMING SOON' : active ? 'ACTIVE' : 'OPEN'
-    }}</span>
+    <span class="device-card__state">
+      <span class="device-card__state-dot"></span>
+      {{ planned ? 'SYSTEM PREVIEW' : `${deviceCount} CONNECTED` }}
+    </span>
   </button>
 </template>
 
@@ -63,7 +53,9 @@ const select = (): void => {
 .device-card {
   position: relative;
   display: grid;
-  min-height: 290px;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 320px;
   padding: 22px;
   overflow: hidden;
   border: 1px solid var(--gx-border);
@@ -73,9 +65,11 @@ const select = (): void => {
   text-align: left;
   cursor: pointer;
   transition:
-    transform var(--gx-motion-standard),
-    border-color var(--gx-motion-standard),
-    background var(--gx-motion-standard);
+    flex-grow 440ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 240ms ease,
+    border-color 320ms ease,
+    background 320ms ease,
+    opacity 320ms ease;
 }
 
 .device-card::after {
@@ -90,25 +84,25 @@ const select = (): void => {
     transform 520ms ease;
 }
 
-.device-card:hover:not(:disabled) {
+.device-card:hover {
   border-color: var(--gx-border-active);
   transform: translateY(-5px);
 }
 
-.device-card:hover:not(:disabled)::after {
+.device-card:hover::after {
   opacity: 1;
   transform: translateX(70%);
 }
 
 .device-card--active {
+  flex-grow: 2.15;
   border-color: var(--gx-border-active);
   background: linear-gradient(145deg, #1a1a1a, #0d0d0d);
 }
 
-.device-card:disabled {
-  color: var(--gx-text-muted);
-  cursor: default;
-  opacity: 0.48;
+.device-card--planned:not(.device-card--active) {
+  color: #a1a1a1;
+  opacity: 0.72;
 }
 
 .device-card__index,
@@ -130,17 +124,18 @@ const select = (): void => {
 .device-card__visual {
   display: grid;
   place-items: center;
-  min-height: 155px;
+  min-height: 176px;
+  transition: transform 440ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.device-card__visual svg {
-  width: min(76%, 180px);
-  fill: none;
-  stroke: currentcolor;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-width: 1.4;
+.device-card__visual > * {
+  width: min(92%, 238px);
   filter: drop-shadow(0 16px 22px rgb(0 0 0 / 50%));
+}
+
+.device-card:hover .device-card__visual,
+.device-card--active .device-card__visual {
+  transform: translateY(-4px) scale(1.035);
 }
 
 .device-card__copy {
@@ -155,6 +150,7 @@ const select = (): void => {
 }
 
 .device-card__copy span,
+.device-card__copy small,
 .device-card__state {
   color: var(--gx-text-muted);
 }
@@ -163,8 +159,40 @@ const select = (): void => {
   font-size: 0.78rem;
 }
 
+.device-card__copy small {
+  max-height: 0;
+  overflow: hidden;
+  font-family: var(--gx-font-mono);
+  font-size: 0.58rem;
+  letter-spacing: 0.09em;
+  opacity: 0;
+  transition:
+    max-height 360ms ease,
+    opacity 260ms ease;
+}
+
+.device-card--active .device-card__copy small {
+  max-height: 2rem;
+  opacity: 1;
+}
+
 .device-card__state {
+  display: flex;
+  gap: 8px;
+  align-items: center;
   margin-top: 18px;
+}
+
+.device-card__state-dot {
+  width: 5px;
+  height: 5px;
+  background: var(--gx-status-ready);
+  box-shadow: 0 0 9px var(--gx-status-ready);
+}
+
+.device-card--planned .device-card__state-dot {
+  background: var(--gx-status-neutral);
+  box-shadow: none;
 }
 
 .device-card--active .device-card__state {

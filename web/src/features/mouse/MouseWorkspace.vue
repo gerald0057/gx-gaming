@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import type { MouseCapabilities, MouseConfiguration } from '../../device/models';
+import type { DeviceSummary, MouseCapabilities, MouseConfiguration } from '../../device/models';
 
 const props = defineProps<{
   capabilities: MouseCapabilities;
   configuration: MouseConfiguration;
+  device: DeviceSummary;
   dirty: boolean;
   saving: boolean;
 }>();
@@ -34,7 +35,7 @@ const updateReportRate = (reportRate: number): void => {
     <div class="mouse-workspace__visual-panel">
       <div class="section-heading">
         <span>01 / DEVICE MAP</span>
-        <h2 id="mouse-workspace-title">GX Falcon</h2>
+        <h2 id="mouse-workspace-title">{{ device.name }}</h2>
       </div>
 
       <div class="mouse-shell" aria-label="Mouse button preview">
@@ -61,6 +62,7 @@ const updateReportRate = (reportRate: number): void => {
       <div class="device-meta">
         <span>{{ capabilities.buttonCount }} BUTTONS</span>
         <span>{{ capabilities.profileCount }} ONBOARD PROFILES</span>
+        <span>{{ device.model }} / FW {{ device.firmwareVersion }}</span>
       </div>
     </div>
 

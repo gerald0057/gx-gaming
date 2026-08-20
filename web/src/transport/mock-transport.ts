@@ -1,31 +1,58 @@
 import type { DeviceSnapshot, MouseConfiguration } from '../device/models';
 import type { DeviceTransport } from './device-transport';
 
-const initialSnapshot: DeviceSnapshot = {
-  device: {
-    id: 'gx-m1-demo',
-    kind: 'mouse',
-    name: 'GX Falcon',
-    model: 'GX-M1',
-    firmwareVersion: '0.1.0-mock',
-    available: true,
-  },
-  capabilities: {
-    cpi: {
-      min: 100,
-      max: 26_000,
-      step: 100,
+const initialSnapshots: readonly DeviceSnapshot[] = [
+  {
+    device: {
+      id: 'gx-m1-falcon',
+      kind: 'mouse',
+      name: 'GX Falcon',
+      model: 'GX-M1',
+      firmwareVersion: '0.1.0-mock',
+      available: true,
     },
-    reportRates: [125, 250, 500, 1000],
-    profileCount: 4,
-    buttonCount: 6,
+    capabilities: {
+      cpi: {
+        min: 100,
+        max: 26_000,
+        step: 100,
+      },
+      reportRates: [125, 250, 500, 1000],
+      profileCount: 4,
+      buttonCount: 6,
+    },
+    configuration: {
+      cpi: 1600,
+      reportRate: 1000,
+      activeProfile: 1,
+    },
   },
-  configuration: {
-    cpi: 1600,
-    reportRate: 1000,
-    activeProfile: 1,
+  {
+    device: {
+      id: 'gx-m2-vector',
+      kind: 'mouse',
+      name: 'GX Vector',
+      model: 'GX-M2W',
+      firmwareVersion: '0.2.1-mock',
+      available: true,
+    },
+    capabilities: {
+      cpi: {
+        min: 100,
+        max: 32_000,
+        step: 100,
+      },
+      reportRates: [125, 500, 1000, 2000],
+      profileCount: 5,
+      buttonCount: 8,
+    },
+    configuration: {
+      cpi: 800,
+      reportRate: 2000,
+      activeProfile: 2,
+    },
   },
-};
+];
 
 const cloneConfiguration = (configuration: MouseConfiguration): MouseConfiguration => ({
   cpi: configuration.cpi,
@@ -49,7 +76,15 @@ const delay = (duration: number): Promise<void> =>
 
 export class MockTransport implements DeviceTransport {
   private connected = false;
-  private snapshot = cloneSnapshot(initialSnapshot);
+  private snapshot: DeviceSnapshot;
+
+  constructor(snapshot: DeviceSnapshot = initialSnapshots[0]!) {
+    this.snapshot = cloneSnapshot(snapshot);
+  }
+
+  get descriptor() {
+    return { ...this.snapshot.device };
+  }
 
   async connect(): Promise<DeviceSnapshot> {
     await delay(180);
@@ -80,3 +115,6 @@ export class MockTransport implements DeviceTransport {
     }
   }
 }
+
+export const createMockTransports = (): DeviceTransport[] =>
+  initialSnapshots.map((snapshot) => new MockTransport(snapshot));

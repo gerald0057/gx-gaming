@@ -23,7 +23,8 @@ web/src/
 ├── features/
 │   ├── mouse/           首版鼠标功能
 │   ├── keyboard/        后续扩展占位
-│   └── audio/           后续扩展占位
+│   ├── wireless-mic/    后续无线麦扩展占位
+│   └── headset/         后续电竞耳机扩展占位
 ├── device/              设备、能力和 Profile 领域模型
 ├── protocol/            编解码、命令和错误映射
 ├── transport/           WebHID 与 Mock 适配器
@@ -58,6 +59,15 @@ transport interface
 | Applying | 暂时禁用冲突操作 |
 | Disconnected | 保留编辑副本并提示重连 |
 | Error | 显示可恢复动作与错误编号 |
+
+## 多设备与页面状态
+
+- 应用保持单页运行，使用 Hash 路由表达当前设备类型和设备实例，兼容纯静态托管。
+- `DeviceKind` 表示鼠标、键盘、无线麦和耳机等类型；设备实例由独立 `deviceId` 标识。
+- 同一类型允许同时存在多个物理设备，每个实例独立维护配置草稿、Dirty、Saving 和错误状态。
+- 全局设备注册中心只暴露可序列化会话；`HIDDevice` 句柄由 Transport 层私有持有。
+- 切换设备类型或物理设备不重新加载页面，不中断其他设备的 WebHID 会话。
+- 协议层最终应提供稳定设备 UID；浏览器会话 ID 只作为无法读取 UID 时的临时回退。
 
 ## 维护规则
 

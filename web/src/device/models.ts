@@ -1,4 +1,4 @@
-export type DeviceKind = 'mouse' | 'keyboard' | 'audio';
+export type DeviceKind = 'mouse' | 'keyboard' | 'wireless-mic' | 'headset';
 
 export type ConnectionState = 'connecting' | 'ready' | 'disconnected' | 'error';
 
@@ -9,6 +9,15 @@ export interface DeviceSummary {
   model: string;
   firmwareVersion: string;
   available: boolean;
+}
+
+export interface DeviceCatalogItem {
+  kind: DeviceKind;
+  index: string;
+  title: string;
+  subtitle: string;
+  capabilityLabel: string;
+  status: 'available' | 'planned';
 }
 
 export interface MouseCapabilities {
@@ -32,4 +41,11 @@ export interface DeviceSnapshot {
   device: DeviceSummary;
   capabilities: MouseCapabilities;
   configuration: MouseConfiguration;
+}
+
+export interface MouseDeviceSession extends DeviceSnapshot {
+  connectionState: ConnectionState;
+  dirty: boolean;
+  saving: boolean;
+  errorMessage: string;
 }
