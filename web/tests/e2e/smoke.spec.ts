@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 test('renders the device center and mock mouse workspace', async ({ page }) => {
   await page.goto('./');
 
-  await expect(page.getByText('GX-Gaming', { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('link', { name: 'GXGaming home' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'YOUR GEAR. YOUR RULES.' })).toBeVisible();
   await expect(page.getByRole('button', { name: /Gaming Mouse/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /Wireless Mic/ })).toBeVisible();

@@ -143,6 +143,7 @@ Web 编辑副本
 
 - [Web 架构](web.md)
 - [鼠标公版功能模型](mouse-reference.md)
+- [GX Gaming Logo 规范](brand-logo.md)
 - [USB 配置协议](usb-protocol.md)
 - [UI 与交互规范](ui-design.md)
 - [部署方案](deployment.md)

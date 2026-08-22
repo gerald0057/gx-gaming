@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { ConnectionState } from '../device/models';
+import GxWordmark from './GxWordmark.vue';
 
 defineProps<{
   state: ConnectionState;
@@ -17,9 +18,8 @@ const stateLabels: Record<ConnectionState, string> = {
 
 <template>
   <header class="gx-header">
-    <a class="gx-header__brand" href="#top" aria-label="GX-Gaming home">
-      <span class="gx-header__mark">GX</span>
-      <span>GX-Gaming</span>
+    <a class="gx-header__brand" href="#top" aria-label="GXGaming home">
+      <GxWordmark />
     </a>
 
     <div class="gx-header__status" :data-state="state">
@@ -48,24 +48,16 @@ const stateLabels: Record<ConnectionState, string> = {
 }
 
 .gx-header__brand {
-  display: inline-flex;
-  gap: 12px;
-  align-items: center;
+  display: block;
   color: var(--gx-text-primary);
-  font-size: 0.9rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
   text-decoration: none;
+  transition:
+    color var(--gx-motion-fast),
+    transform var(--gx-motion-fast);
 }
 
-.gx-header__mark {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border: 1px solid var(--gx-text-primary);
-  font-size: 0.72rem;
-  letter-spacing: 0;
+.gx-header__brand:active {
+  transform: scale(0.98);
 }
 
 .gx-header__status {
