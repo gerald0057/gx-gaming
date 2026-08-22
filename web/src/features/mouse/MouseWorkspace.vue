@@ -1,10 +1,32 @@
 <script setup lang="ts">
-import type { DeviceSummary, MouseCapabilities, MouseConfiguration } from '../../device/models';
+import { computed } from 'vue';
+import {
+  cloneMouseConfiguration,
+  createDefaultConfiguration,
+  getActiveProfile,
+  replaceActiveProfileSettings,
+} from '../../device/mouse-configuration';
+import type {
+  DeviceSummary,
+  MouseCapabilities,
+  MouseConfiguration,
+  MouseMacro,
+  MouseModule,
+  MouseProfileSettings,
+} from '../../device/models';
+import MouseButtonsPanel from './MouseButtonsPanel.vue';
+import MouseDevicePanel from './MouseDevicePanel.vue';
+import MouseLightingPanel from './MouseLightingPanel.vue';
+import MouseMacrosPanel from './MouseMacrosPanel.vue';
+import MousePerformancePanel from './MousePerformancePanel.vue';
+import MouseProfilesPanel from './MouseProfilesPanel.vue';
+import './mouse-controls.css';
 
 const props = defineProps<{
   capabilities: MouseCapabilities;
   configuration: MouseConfiguration;
   device: DeviceSummary;
+  activeModule: MouseModule;
   dirty: boolean;
   saving: boolean;
 }>();
@@ -12,410 +34,380 @@ const props = defineProps<{
 const emit = defineEmits<{
   update: [configuration: MouseConfiguration];
   save: [];
+  selectModule: [module: MouseModule];
 }>();
 
-const updateCpi = (event: Event): void => {
-  const target = event.target as HTMLInputElement;
-  emit('update', {
-    ...props.configuration,
-    cpi: Number(target.value),
-  });
+const modules: readonly { id: MouseModule; index: string; label: string }[] = [
+  { id: 'performance', index: '01', label: 'Performance' },
+  { id: 'buttons', index: '02', label: 'Buttons' },
+  { id: 'macros', index: '03', label: 'Macros' },
+  { id: 'lighting', index: '04', label: 'RGB' },
+  { id: 'profiles', index: '05', label: 'Profiles' },
+  { id: 'device', index: '06', label: 'Device' },
+];
+
+const activeProfile = computed(() => getActiveProfile(props.configuration));
+
+const updateSettings = (settings: MouseProfileSettings): void => {
+  emit('update', replaceActiveProfileSettings(props.configuration, settings));
 };
 
-const updateReportRate = (reportRate: number): void => {
-  emit('update', {
-    ...props.configuration,
-    reportRate,
-  });
+const updateMacros = (macros: MouseMacro[]): void => {
+  emit('update', { ...cloneMouseConfiguration(props.configuration), macros });
+};
+
+const factoryReset = (): void => {
+  const defaultRate = props.capabilities.reportRates.includes(1000)
+    ? 1000
+    : (props.capabilities.reportRates[0] ?? 125);
+  emit(
+    'update',
+    createDefaultConfiguration(
+      props.capabilities.buttonIds,
+      props.capabilities.profileCount,
+      defaultRate,
+    ),
+  );
 };
 </script>
 
 <template>
   <section class="mouse-workspace" aria-labelledby="mouse-workspace-title">
-    <div class="mouse-workspace__visual-panel">
-      <div class="section-heading">
-        <span>01 / DEVICE MAP</span>
+    <header class="mouse-workspace__header">
+      <div>
+        <span>ACTIVE DEVICE / {{ device.connectionMode.toUpperCase() }}</span>
         <h2 id="mouse-workspace-title">{{ device.name }}</h2>
+        <p>{{ device.model }} · {{ device.uid }} · FW {{ device.firmwareVersion }}</p>
       </div>
+      <div class="mouse-workspace__profile">
+        <span>ACTIVE PROFILE</span>
+        <strong>{{ activeProfile.name }}</strong>
+      </div>
+      <div class="sync-state" :data-state="dirty ? 'dirty' : saving ? 'saving' : 'synced'">
+        <span></span>
+        {{ dirty ? 'UNSAVED' : saving ? 'SAVING' : 'SYNCED' }}
+      </div>
+    </header>
 
-      <div class="mouse-shell" aria-label="Mouse button preview">
-        <svg viewBox="0 0 300 440" aria-hidden="true">
-          <path
-            class="mouse-shell__body"
-            d="M150 18C84 18 49 80 49 174v91c0 99 36 157 101 157s101-58 101-157v-91C251 80 216 18 150 18Z"
-          />
-          <path d="M150 20v140M50 176h200" />
-          <rect x="137" y="67" width="26" height="61" rx="13" />
-          <path class="mouse-shell__detail" d="M67 285c19 45 45 67 83 67s64-22 83-67" />
-        </svg>
-        <button class="mouse-hotspot mouse-hotspot--left" type="button" aria-label="Left button">
-          01
-        </button>
-        <button class="mouse-hotspot mouse-hotspot--right" type="button" aria-label="Right button">
-          02
-        </button>
-        <button class="mouse-hotspot mouse-hotspot--side" type="button" aria-label="Side button">
-          04
-        </button>
-      </div>
+    <nav class="mouse-tabs" aria-label="Mouse configuration modules">
+      <button
+        v-for="module in modules"
+        :key="module.id"
+        type="button"
+        :class="{ 'is-active': activeModule === module.id }"
+        :aria-current="activeModule === module.id ? 'page' : undefined"
+        @click="emit('selectModule', module.id)"
+      >
+        <span>{{ module.index }}</span>
+        {{ module.label }}
+        <i v-if="dirty && activeModule !== module.id"></i>
+      </button>
+    </nav>
 
-      <div class="device-meta">
-        <span>{{ capabilities.buttonCount }} BUTTONS</span>
-        <span>{{ capabilities.profileCount }} ONBOARD PROFILES</span>
-        <span>{{ device.model }} / FW {{ device.firmwareVersion }}</span>
-      </div>
+    <div class="mouse-workspace__content">
+      <MousePerformancePanel
+        v-if="activeModule === 'performance'"
+        :capabilities="capabilities"
+        :settings="activeProfile.settings"
+        @update="updateSettings"
+      />
+      <MouseButtonsPanel
+        v-else-if="activeModule === 'buttons'"
+        :capabilities="capabilities"
+        :settings="activeProfile.settings"
+        :macros="configuration.macros"
+        @update="updateSettings"
+      />
+      <MouseMacrosPanel
+        v-else-if="activeModule === 'macros'"
+        :capabilities="capabilities"
+        :macros="configuration.macros"
+        @update="updateMacros"
+      />
+      <MouseLightingPanel
+        v-else-if="activeModule === 'lighting'"
+        :capabilities="capabilities"
+        :lighting="activeProfile.settings.lighting"
+        @update="updateSettings({ ...activeProfile.settings, lighting: $event })"
+      />
+      <MouseProfilesPanel
+        v-else-if="activeModule === 'profiles'"
+        :capabilities="capabilities"
+        :configuration="configuration"
+        @update="emit('update', $event)"
+      />
+      <MouseDevicePanel
+        v-else
+        :device="device"
+        :capabilities="capabilities"
+        @factory-reset="factoryReset"
+      />
     </div>
 
-    <div class="mouse-workspace__controls">
-      <div class="section-heading section-heading--row">
-        <div>
-          <span>02 / PERFORMANCE</span>
-          <h2>Tune the response</h2>
-        </div>
-        <span class="edit-state" :class="{ 'edit-state--dirty': dirty }">
-          {{ dirty ? 'UNSAVED' : 'SYNCED' }}
-        </span>
+    <footer class="mouse-workspace__savebar">
+      <div>
+        <span :class="{ 'is-dirty': dirty }"></span>
+        <p>
+          <strong>{{
+            dirty ? 'LOCAL CHANGES NOT STORED' : 'DEVICE CONFIGURATION IS CURRENT'
+          }}</strong>
+          <small>{{
+            dirty
+              ? 'Temporary settings are active until disconnect.'
+              : 'Profile data matches onboard memory.'
+          }}</small>
+        </p>
       </div>
-
-      <article class="control-card">
-        <div class="control-card__header">
-          <div>
-            <span class="control-label">SENSOR RESOLUTION</span>
-            <h3>CPI</h3>
-          </div>
-          <output>{{ configuration.cpi.toLocaleString() }}</output>
-        </div>
-
-        <input
-          class="range-control"
-          type="range"
-          :min="capabilities.cpi.min"
-          :max="capabilities.cpi.max"
-          :step="capabilities.cpi.step"
-          :value="configuration.cpi"
-          aria-label="CPI"
-          @input="updateCpi"
-        />
-
-        <div class="range-meta">
-          <span>{{ capabilities.cpi.min }}</span>
-          <span>{{ capabilities.cpi.max.toLocaleString() }}</span>
-        </div>
-      </article>
-
-      <article class="control-card">
-        <div class="control-card__header">
-          <div>
-            <span class="control-label">USB RESPONSE</span>
-            <h3>Polling rate</h3>
-          </div>
-          <output>{{ configuration.reportRate }} Hz</output>
-        </div>
-
-        <div class="segmented-control" aria-label="Polling rate">
-          <button
-            v-for="rate in capabilities.reportRates"
-            :key="rate"
-            :class="{ 'is-active': configuration.reportRate === rate }"
-            type="button"
-            @click="updateReportRate(rate)"
-          >
-            {{ rate }}
-          </button>
-        </div>
-      </article>
-
-      <article class="control-card control-card--profiles">
-        <div>
-          <span class="control-label">ONBOARD MEMORY</span>
-          <h3>Active profile</h3>
-        </div>
-        <div class="profile-list">
-          <button
-            v-for="profile in capabilities.profileCount"
-            :key="profile"
-            :class="{ 'is-active': configuration.activeProfile === profile }"
-            type="button"
-            :aria-label="`Profile ${profile}`"
-          >
-            {{ profile.toString().padStart(2, '0') }}
-          </button>
-        </div>
-      </article>
-
-      <button class="save-button" type="button" :disabled="!dirty || saving" @click="emit('save')">
-        <span>{{ saving ? 'SAVING TO DEVICE' : 'SAVE TO DEVICE' }}</span>
+      <button type="button" :disabled="!dirty || saving" @click="emit('save')">
+        <span>{{ saving ? 'SAVING TO DEVICE' : 'SAVE ALL TO DEVICE' }}</span>
         <span aria-hidden="true">↗</span>
       </button>
-    </div>
+    </footer>
   </section>
 </template>
 
 <style scoped>
 .mouse-workspace {
-  display: grid;
-  grid-template-columns: minmax(360px, 0.9fr) minmax(420px, 1.1fr);
+  overflow: hidden;
   border: 1px solid var(--gx-border);
   border-radius: var(--gx-radius-large);
-  background: var(--gx-surface);
+  background: #0b0b0b;
 }
 
-.mouse-workspace__visual-panel,
-.mouse-workspace__controls {
-  padding: clamp(26px, 4vw, 48px);
+.mouse-workspace__header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 28px;
+  align-items: center;
+  padding: 25px 28px;
+  border-bottom: 1px solid var(--gx-border);
+  background: linear-gradient(110deg, rgb(255 255 255 / 4%), transparent 32%), #0e0e0e;
 }
 
-.mouse-workspace__visual-panel {
-  border-right: 1px solid var(--gx-border);
-  background:
-    linear-gradient(rgb(255 255 255 / 2%) 1px, transparent 1px),
-    linear-gradient(90deg, rgb(255 255 255 / 2%) 1px, transparent 1px), #0b0b0b;
-  background-size: 32px 32px;
-}
-
-.section-heading span,
-.control-label,
-.range-meta,
-.device-meta,
-.edit-state {
+.mouse-workspace__header > div:first-child > span,
+.mouse-workspace__header p,
+.mouse-workspace__profile span,
+.sync-state,
+.mouse-workspace__savebar {
   color: var(--gx-text-muted);
   font-family: var(--gx-font-mono);
-  font-size: 0.64rem;
-  letter-spacing: 0.12em;
+  font-size: 0.59rem;
+  letter-spacing: 0.09em;
 }
 
-.section-heading h2 {
-  margin: 7px 0 0;
-  font-size: clamp(1.4rem, 2.5vw, 2rem);
-  font-weight: 500;
+.mouse-workspace__header h2 {
+  margin: 6px 0 5px;
+  font-size: clamp(1.8rem, 4vw, 3.3rem);
+  font-weight: 600;
+  letter-spacing: -0.05em;
 }
 
-.section-heading--row {
+.mouse-workspace__header p {
+  margin: 0;
+}
+
+.mouse-workspace__profile {
+  display: grid;
+  gap: 7px;
+  min-width: 150px;
+  padding-left: 24px;
+  border-left: 1px solid var(--gx-border);
+}
+
+.mouse-workspace__profile strong {
+  font-size: 0.76rem;
+}
+
+.sync-state {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-}
-
-.edit-state {
-  padding: 8px 10px;
-  border: 1px solid var(--gx-border);
+  gap: 8px;
+  align-items: center;
+  min-width: 92px;
+  padding: 10px 12px;
+  border: 1px solid #303030;
   border-radius: 999px;
 }
 
-.edit-state--dirty {
-  border-color: var(--gx-text-primary);
-  color: var(--gx-text-primary);
+.sync-state span {
+  width: 6px;
+  height: 6px;
+  background: var(--gx-status-ready);
+  box-shadow: 0 0 9px var(--gx-status-ready);
 }
 
-.mouse-shell {
+.sync-state[data-state='dirty'] {
+  color: #ff8585;
+}
+
+.sync-state[data-state='dirty'] span {
+  background: var(--gx-status-error);
+  box-shadow: 0 0 9px var(--gx-status-error);
+  transform: rotate(45deg);
+}
+
+.sync-state[data-state='saving'] span {
+  background: #ddb74d;
+  box-shadow: 0 0 9px #ddb74d;
+}
+
+.mouse-tabs {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  border-bottom: 1px solid var(--gx-border);
+  background: #090909;
+}
+
+.mouse-tabs button {
   position: relative;
-  display: grid;
-  place-items: center;
-  min-height: 480px;
+  min-height: 58px;
+  border: 0;
+  border-right: 1px solid var(--gx-border);
+  background: transparent;
+  color: var(--gx-text-muted);
+  font-size: 0.72rem;
+  transition:
+    color var(--gx-motion-fast),
+    background var(--gx-motion-fast);
 }
 
-.mouse-shell svg {
-  width: min(72%, 280px);
-  fill: none;
-  stroke: #878787;
-  stroke-width: 1.2;
-  filter: drop-shadow(0 25px 25px rgb(0 0 0 / 60%));
+.mouse-tabs button:last-child {
+  border-right: 0;
 }
 
-.mouse-shell .mouse-shell__body {
-  fill: rgb(16 16 16 / 65%);
-  stroke: var(--gx-text-primary);
-  stroke-width: 1.6;
+.mouse-tabs button:hover,
+.mouse-tabs button.is-active {
+  background: #141414;
+  color: var(--gx-text-primary);
 }
 
-.mouse-shell__detail {
-  stroke: #3d3d3d;
-}
-
-.mouse-hotspot {
+.mouse-tabs button.is-active::after {
   position: absolute;
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border: 1px solid #4c4c4c;
-  border-radius: 50%;
-  background: #0a0a0a;
-  color: var(--gx-text-muted);
+  right: 18%;
+  bottom: 0;
+  left: 18%;
+  height: 2px;
+  background: var(--gx-text-primary);
+  content: '';
+}
+
+.mouse-tabs span {
+  margin-right: 8px;
+  color: #5f5f5f;
   font-family: var(--gx-font-mono);
-  font-size: 0.6rem;
-  transition: all var(--gx-motion-fast);
+  font-size: 0.55rem;
 }
 
-.mouse-hotspot:hover {
-  border-color: var(--gx-text-primary);
-  color: var(--gx-text-primary);
-  box-shadow: 0 0 0 7px rgb(255 255 255 / 5%);
-  transform: scale(1.08);
+.mouse-tabs i {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 4px;
+  height: 4px;
+  background: var(--gx-status-error);
+  transform: rotate(45deg);
 }
 
-.mouse-hotspot--left {
-  top: 23%;
-  left: 27%;
+.mouse-workspace__content {
+  min-height: 620px;
+  padding: clamp(22px, 4vw, 42px);
 }
 
-.mouse-hotspot--right {
-  top: 23%;
-  right: 27%;
-}
-
-.mouse-hotspot--side {
-  top: 49%;
-  left: 22%;
-}
-
-.device-meta {
+.mouse-workspace__savebar {
   display: flex;
+  align-items: center;
   justify-content: space-between;
-  padding-top: 18px;
+  gap: 24px;
+  padding: 16px 20px;
   border-top: 1px solid var(--gx-border);
+  background: #090909;
 }
 
-.mouse-workspace__controls {
-  display: grid;
-  gap: 20px;
-  align-content: start;
-}
-
-.control-card {
-  padding: 25px;
-  border: 1px solid var(--gx-border);
-  border-radius: var(--gx-radius-medium);
-  background: var(--gx-surface-raised);
-  transition: border-color var(--gx-motion-standard);
-}
-
-.control-card:hover {
-  border-color: #3f3f3f;
-}
-
-.control-card__header,
-.control-card--profiles {
+.mouse-workspace__savebar > div {
   display: flex;
+  gap: 12px;
   align-items: center;
-  justify-content: space-between;
 }
 
-.control-card h3 {
-  margin: 5px 0 0;
-  font-size: 1rem;
-  font-weight: 500;
+.mouse-workspace__savebar > div > span {
+  width: 7px;
+  height: 7px;
+  background: var(--gx-status-ready);
+  box-shadow: 0 0 9px var(--gx-status-ready);
 }
 
-.control-card output {
-  font-family: var(--gx-font-mono);
-  font-size: 1.1rem;
+.mouse-workspace__savebar > div > span.is-dirty {
+  background: var(--gx-status-error);
+  box-shadow: 0 0 9px var(--gx-status-error);
+  transform: rotate(45deg);
 }
 
-.range-control {
-  width: 100%;
-  margin: 35px 0 11px;
-  accent-color: var(--gx-text-primary);
-}
-
-.range-meta {
-  display: flex;
-  justify-content: space-between;
-}
-
-.segmented-control {
+.mouse-workspace__savebar p {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 6px;
-  margin-top: 24px;
+  gap: 4px;
+  margin: 0;
 }
 
-.segmented-control button,
-.profile-list button {
-  border: 1px solid var(--gx-border);
-  background: #0b0b0b;
-  color: var(--gx-text-muted);
-  font-family: var(--gx-font-mono);
-  transition: all var(--gx-motion-fast);
-}
-
-.segmented-control button {
-  min-height: 42px;
-  border-radius: 8px;
-}
-
-.segmented-control button:hover,
-.segmented-control button.is-active,
-.profile-list button:hover,
-.profile-list button.is-active {
-  border-color: var(--gx-border-active);
+.mouse-workspace__savebar strong {
   color: var(--gx-text-primary);
+  font-size: 0.62rem;
 }
 
-.profile-list {
+.mouse-workspace__savebar small {
+  font-size: 0.56rem;
+}
+
+.mouse-workspace__savebar button {
   display: flex;
-  gap: 7px;
-}
-
-.profile-list button {
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-}
-
-.save-button {
-  display: flex;
+  gap: 60px;
   align-items: center;
   justify-content: space-between;
-  min-height: 56px;
-  padding: 0 20px;
+  min-width: 250px;
+  min-height: 48px;
+  padding: 0 17px;
   border: 1px solid var(--gx-text-primary);
-  border-radius: var(--gx-radius-small);
+  border-radius: 7px;
   background: var(--gx-text-primary);
   color: var(--gx-background);
   font-family: var(--gx-font-mono);
-  font-size: 0.72rem;
+  font-size: 0.64rem;
   font-weight: 700;
   letter-spacing: 0.08em;
-  transition: all var(--gx-motion-fast);
 }
 
-.save-button:hover:not(:disabled) {
-  background: transparent;
-  color: var(--gx-text-primary);
+.mouse-workspace__savebar button:disabled {
+  border-color: #303030;
+  background: #222;
+  color: #6a6a6a;
 }
 
-.save-button:active:not(:disabled) {
-  transform: scale(0.99);
-}
-
-.save-button:disabled {
-  border-color: var(--gx-border);
-  background: var(--gx-border);
-  color: var(--gx-text-muted);
-}
-
-@media (max-width: 900px) {
-  .mouse-workspace {
-    grid-template-columns: 1fr;
+@media (max-width: 760px) {
+  .mouse-workspace__header {
+    grid-template-columns: 1fr auto;
   }
 
-  .mouse-workspace__visual-panel {
-    border-right: 0;
-    border-bottom: 1px solid var(--gx-border);
-  }
-}
-
-@media (max-width: 520px) {
-  .mouse-shell {
-    min-height: 360px;
+  .mouse-workspace__profile {
+    grid-row: 2;
+    padding: 14px 0 0;
+    border-top: 1px solid var(--gx-border);
+    border-left: 0;
   }
 
-  .device-meta,
-  .control-card--profiles {
-    align-items: flex-start;
+  .mouse-tabs {
+    display: flex;
+    overflow-x: auto;
+  }
+
+  .mouse-tabs button {
+    flex: 0 0 130px;
+  }
+
+  .mouse-workspace__savebar {
+    align-items: stretch;
     flex-direction: column;
-    gap: 18px;
+  }
+
+  .mouse-workspace__savebar button {
+    width: 100%;
   }
 }
 </style>

@@ -121,7 +121,8 @@ const emit = defineEmits<{
 }
 
 .device-instance--active {
-  border-color: var(--gx-border-active);
+  border-color: #4a4a4a;
+  box-shadow: inset 2px 0 0 var(--gx-status-ready);
 }
 
 .device-instance__number {
@@ -162,7 +163,19 @@ const emit = defineEmits<{
 }
 
 .device-instance__dirty {
+  display: flex;
+  gap: 7px;
+  align-items: center;
   color: var(--gx-text-primary);
+}
+
+.device-instance__dirty::before {
+  width: 6px;
+  height: 6px;
+  background: var(--gx-status-error);
+  box-shadow: 0 0 8px var(--gx-status-error);
+  content: '';
+  transform: rotate(45deg);
 }
 
 .device-selector__empty {

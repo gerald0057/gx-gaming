@@ -4,6 +4,8 @@ export enum CommandDomain {
   Profile = 0x20,
   Mouse = 0x30,
   Macro = 0x50,
+  Lighting = 0x60,
+  Maintenance = 0xf0,
 }
 
 export interface ProtocolRequest<TPayload = Uint8Array> {

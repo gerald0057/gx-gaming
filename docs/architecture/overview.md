@@ -142,6 +142,7 @@ Web 编辑副本
 ## 9. 关联文档
 
 - [Web 架构](web.md)
+- [鼠标公版功能模型](mouse-reference.md)
 - [USB 配置协议](usb-protocol.md)
 - [UI 与交互规范](ui-design.md)
 - [部署方案](deployment.md)

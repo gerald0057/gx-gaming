@@ -10,6 +10,7 @@ import type {
   DeviceCatalogItem,
   DeviceKind,
   MouseConfiguration,
+  MouseModule,
 } from '../device/models';
 import MouseWorkspace from '../features/mouse/MouseWorkspace.vue';
 import { createMockTransports } from '../transport/mock-transport';
@@ -52,6 +53,7 @@ const deviceCatalog: readonly DeviceCatalogItem[] = [
 const registry = createDeviceRegistry(createMockTransports());
 const selectedKind = ref<DeviceKind>('mouse');
 const selectedDeviceId = ref(registry.sessions.value[0]?.device.id ?? '');
+const selectedMouseModule = ref<MouseModule>('performance');
 const pairNotice = ref('');
 let pairNoticeTimer: number | undefined;
 
@@ -79,14 +81,29 @@ const connectionState = computed<ConnectionState>(() => {
 
 const isDeviceKind = (value: string | undefined): value is DeviceKind =>
   deviceCatalog.some(({ kind }) => kind === value);
+const mouseModules: readonly MouseModule[] = [
+  'performance',
+  'buttons',
+  'macros',
+  'lighting',
+  'profiles',
+  'device',
+];
+const isMouseModule = (value: string | undefined): value is MouseModule =>
+  mouseModules.some((module) => module === value);
 
 const writeRoute = (): void => {
   const deviceSegment = selectedDeviceId.value ? `/${selectedDeviceId.value}` : '';
-  window.history.replaceState(null, '', `#/devices/${selectedKind.value}${deviceSegment}`);
+  const moduleSegment = selectedKind.value === 'mouse' ? `/${selectedMouseModule.value}` : '';
+  window.history.replaceState(
+    null,
+    '',
+    `#/devices/${selectedKind.value}${deviceSegment}${moduleSegment}`,
+  );
 };
 
 const readRoute = (): void => {
-  const [kind, deviceId] = window.location.hash.replace(/^#\/devices\/?/, '').split('/');
+  const [kind, deviceId, module] = window.location.hash.replace(/^#\/devices\/?/, '').split('/');
   if (isDeviceKind(kind)) {
     selectedKind.value = kind;
   }
@@ -97,6 +114,9 @@ const readRoute = (): void => {
   selectedDeviceId.value = matchingSessions.some(({ device }) => device.id === deviceId)
     ? (deviceId ?? '')
     : (matchingSessions[0]?.device.id ?? '');
+  if (isMouseModule(module)) {
+    selectedMouseModule.value = module;
+  }
 };
 
 const selectKind = (kind: DeviceKind): void => {
@@ -110,6 +130,11 @@ const selectKind = (kind: DeviceKind): void => {
 
 const selectDevice = (deviceId: string): void => {
   selectedDeviceId.value = deviceId;
+  writeRoute();
+};
+
+const selectMouseModule = (module: MouseModule): void => {
+  selectedMouseModule.value = module;
   writeRoute();
 };
 
@@ -226,10 +251,12 @@ onBeforeUnmount(() => {
         :device="selectedSession.device"
         :capabilities="selectedSession.capabilities"
         :configuration="selectedSession.configuration"
+        :active-module="selectedMouseModule"
         :dirty="selectedSession.dirty"
         :saving="selectedSession.saving"
         @update="updateConfiguration"
         @save="saveConfiguration"
+        @select-module="selectMouseModule"
       />
 
       <DeviceCategoryPreview v-else :item="currentCatalogItem" />
@@ -288,7 +315,7 @@ footer {
 }
 
 .device-section {
-  margin-bottom: 0;
+  margin-bottom: 34px;
 }
 
 .section-title-row {

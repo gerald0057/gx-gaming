@@ -1,4 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import {
+  createDefaultConfiguration,
+  getActiveProfile,
+  replaceActiveProfileSettings,
+} from '../../src/device/mouse-configuration';
 import { MockTransport } from '../../src/transport/mock-transport';
 
 describe('MockTransport', () => {
@@ -8,17 +13,19 @@ describe('MockTransport', () => {
 
     expect(snapshot.device.kind).toBe('mouse');
     expect(snapshot.capabilities.reportRates).toContain(1000);
-    expect(snapshot.configuration.cpi).toBe(1600);
+    expect(snapshot.capabilities.reportRates).toContain(8000);
+    expect(snapshot.capabilities.buttonIds).toHaveLength(5);
+    expect(getActiveProfile(snapshot.configuration).settings.cpiStages[2]!.x).toBe(1600);
   });
 
   it('commits a configuration after connecting', async () => {
     const transport = new MockTransport();
     const snapshot = await transport.connect();
-    const nextConfiguration = {
-      ...snapshot.configuration,
-      cpi: 3200,
+    const profile = getActiveProfile(snapshot.configuration);
+    const nextConfiguration = replaceActiveProfileSettings(snapshot.configuration, {
+      ...profile.settings,
       reportRate: 500,
-    };
+    });
 
     await transport.applyMouseConfiguration(nextConfiguration);
     const committed = await transport.commitMouseConfiguration(nextConfiguration);
@@ -30,11 +37,9 @@ describe('MockTransport', () => {
     const transport = new MockTransport();
 
     await expect(
-      transport.applyMouseConfiguration({
-        cpi: 800,
-        reportRate: 1000,
-        activeProfile: 1,
-      }),
+      transport.applyMouseConfiguration(
+        createDefaultConfiguration(['left', 'right', 'middle', 'back', 'forward'], 3),
+      ),
     ).rejects.toThrow('not connected');
   });
 });

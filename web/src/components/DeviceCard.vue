@@ -96,8 +96,9 @@ const select = (): void => {
 
 .device-card--active {
   flex-grow: 2.15;
-  border-color: var(--gx-border-active);
+  border-color: #4b4b4b;
   background: linear-gradient(145deg, #1a1a1a, #0d0d0d);
+  box-shadow: inset 0 2px 0 #8c8c8c;
 }
 
 .device-card--planned:not(.device-card--active) {

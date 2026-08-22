@@ -111,11 +111,31 @@ ABORT_OBJECT
 
 | 模块 | 参数 |
 |---|---|
-| CPI | 档位、当前档、X/Y 值、范围和步长 |
-| Rate | 支持列表、当前回报率 |
-| Buttons | 物理按钮、逻辑动作、宏绑定 |
+| CPI | 1～5 档、当前档、X/Y 值、范围、步长和轴联动 |
+| Rate | 按连接模式返回 125/250/500/1K/2K/4K/8K 支持列表 |
+| Sensor | LOD、Motion Sync、Angle Snapping、Ripple Control、Debounce |
+| Buttons | 左中右键和两个侧键的稳定物理 ID、逻辑动作、宏绑定 |
 | Profile | 名称、索引、活动状态、配置版本 |
-| Macro | 动作序列、延时、重复规则和大小限制 |
+| Macro | 键盘/鼠标动作、延时、重复规则和存储限制 |
+| Lighting | 单 RGB Zone、效果、颜色、亮度、速度和空闲策略 |
+
+## 设备身份与能力
+
+量产设备必须通过 Vendor Config HID 返回稳定身份，网页不得用产品名称区分同型号设备。
+
+| 字段 | 约束 |
+|---|---|
+| Device UID | 设备生命周期内唯一且只读 |
+| Serial Number | 量产写入、售后可查询 |
+| Model / SKU | 区分产品和销售变体 |
+| VID / PID | 与当前枚举值一致 |
+| HW / FW / Bootloader | 独立版本字段 |
+| Protocol / Schema | 用于兼容检查和配置迁移 |
+| Capability Hash | 标识能力描述版本 |
+
+能力描述至少声明按键 ID、CPI 范围、回报率列表、Profile 数量、Macro 上限、RGB Zone、传感器特性和板载存储。网页只发送能力范围内的参数；固件仍需独立校验。
+
+2K/4K/8K 同时要求标准鼠标输入 Interface、USB 速度、传感器采样和固件数据链路支持，不得仅通过配置协议宣称支持。
 
 ## 验证要求
 

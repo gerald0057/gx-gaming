@@ -1,0 +1,462 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import type {
+  MacroActionType,
+  MacroRepeatMode,
+  MouseCapabilities,
+  MouseMacro,
+  MouseMacroAction,
+} from '../../device/models';
+
+const props = defineProps<{
+  capabilities: MouseCapabilities;
+  macros: MouseMacro[];
+}>();
+
+const emit = defineEmits<{
+  update: [macros: MouseMacro[]];
+}>();
+
+const actionTypes: readonly MacroActionType[] = [
+  'key-down',
+  'key-up',
+  'mouse-down',
+  'mouse-up',
+  'wheel',
+  'delay',
+];
+const selectedMacroId = ref(props.macros[0]?.id ?? '');
+const recording = ref(false);
+let lastRecordedAt = 0;
+let sequence = 0;
+
+const createId = (prefix: string): string => `${prefix}-${Date.now()}-${sequence++}`;
+const selectedMacro = computed(() => props.macros.find(({ id }) => id === selectedMacroId.value));
+const actionCount = computed(() =>
+  props.macros.reduce((sum, macro) => sum + macro.actions.length, 0),
+);
+const estimatedBytes = computed(() => actionCount.value * 8 + props.macros.length * 24);
+
+watch(
+  () => props.macros,
+  (macros) => {
+    if (!macros.some(({ id }) => id === selectedMacroId.value)) {
+      selectedMacroId.value = macros[0]?.id ?? '';
+    }
+  },
+);
+
+const cloneMacros = (): MouseMacro[] =>
+  props.macros.map((macro) => ({
+    ...macro,
+    actions: macro.actions.map((action) => ({ ...action })),
+  }));
+
+const updateMacro = (patch: Partial<MouseMacro>): void => {
+  emit(
+    'update',
+    cloneMacros().map((macro) =>
+      macro.id === selectedMacroId.value ? { ...macro, ...patch } : macro,
+    ),
+  );
+};
+
+const createMacro = (): void => {
+  if (props.macros.length >= props.capabilities.macros.maxCount) return;
+  const id = createId('macro');
+  emit('update', [
+    ...cloneMacros(),
+    {
+      id,
+      name: `Macro ${props.macros.length + 1}`,
+      repeatMode: 'once',
+      repeatCount: 1,
+      actions: [],
+    },
+  ]);
+  selectedMacroId.value = id;
+};
+
+const deleteMacro = (): void => {
+  const nextMacros = cloneMacros().filter(({ id }) => id !== selectedMacroId.value);
+  emit('update', nextMacros);
+  selectedMacroId.value = nextMacros[0]?.id ?? '';
+};
+
+const addActions = (actions: MouseMacroAction[]): void => {
+  if (!selectedMacro.value) return;
+  const available =
+    props.capabilities.macros.maxActionsPerMacro - selectedMacro.value.actions.length;
+  if (available <= 0) return;
+  updateMacro({
+    actions: [
+      ...selectedMacro.value.actions.map((action) => ({ ...action })),
+      ...actions.slice(0, available),
+    ],
+  });
+};
+
+const addAction = (): void => {
+  addActions([{ id: createId('action'), type: 'delay', value: 50 }]);
+};
+
+const updateAction = (actionId: string, patch: Partial<MouseMacroAction>): void => {
+  if (!selectedMacro.value) return;
+  updateMacro({
+    actions: selectedMacro.value.actions.map((action) =>
+      action.id === actionId ? { ...action, ...patch } : { ...action },
+    ),
+  });
+};
+
+const removeAction = (actionId: string): void => {
+  if (!selectedMacro.value) return;
+  updateMacro({ actions: selectedMacro.value.actions.filter(({ id }) => id !== actionId) });
+};
+
+const moveAction = (index: number, offset: -1 | 1): void => {
+  if (!selectedMacro.value) return;
+  const target = index + offset;
+  if (target < 0 || target >= selectedMacro.value.actions.length) return;
+  const actions = selectedMacro.value.actions.map((action) => ({ ...action }));
+  [actions[index], actions[target]] = [actions[target]!, actions[index]!];
+  updateMacro({ actions });
+};
+
+const recordEvent = (event: KeyboardEvent, type: 'key-down' | 'key-up'): void => {
+  if (!recording.value || event.repeat) return;
+  if (event.code === 'Escape') {
+    event.preventDefault();
+    stopRecording();
+    return;
+  }
+
+  event.preventDefault();
+  const now = performance.now();
+  const actions: MouseMacroAction[] = [];
+  const delay = Math.round(now - lastRecordedAt);
+  if (lastRecordedAt && delay > 8) {
+    actions.push({ id: createId('action'), type: 'delay', value: Math.min(delay, 60_000) });
+  }
+  actions.push({ id: createId('action'), type, value: event.code });
+  lastRecordedAt = now;
+  addActions(actions);
+};
+
+const keyDownHandler = (event: KeyboardEvent): void => recordEvent(event, 'key-down');
+const keyUpHandler = (event: KeyboardEvent): void => recordEvent(event, 'key-up');
+
+const startRecording = (): void => {
+  if (!selectedMacro.value) return;
+  recording.value = true;
+  lastRecordedAt = 0;
+  window.addEventListener('keydown', keyDownHandler, { capture: true });
+  window.addEventListener('keyup', keyUpHandler, { capture: true });
+};
+
+const stopRecording = (): void => {
+  recording.value = false;
+  window.removeEventListener('keydown', keyDownHandler, { capture: true });
+  window.removeEventListener('keyup', keyUpHandler, { capture: true });
+};
+
+const eventValue = (event: Event): string => (event.target as HTMLInputElement).value;
+const eventNumber = (event: Event): number => Number(eventValue(event));
+
+onBeforeUnmount(stopRecording);
+</script>
+
+<template>
+  <div class="mouse-panel">
+    <div class="mouse-panel__intro">
+      <div>
+        <span class="mouse-panel__eyebrow">03 / MACROS</span>
+        <h3>Onboard command editor</h3>
+      </div>
+      <p>
+        {{ macros.length }} / {{ capabilities.macros.maxCount }} MACROS ·
+        {{ estimatedBytes.toLocaleString() }} /
+        {{ capabilities.macros.totalStorageBytes.toLocaleString() }} BYTES
+      </p>
+    </div>
+
+    <div class="macro-layout">
+      <aside class="macro-list">
+        <button
+          v-for="macro in macros"
+          :key="macro.id"
+          type="button"
+          :class="{ 'is-active': macro.id === selectedMacroId }"
+          @click="selectedMacroId = macro.id"
+        >
+          <span>{{ macro.actions.length.toString().padStart(2, '0') }} ACTIONS</span>
+          <strong>{{ macro.name }}</strong>
+          <small>{{ macro.repeatMode.replace('-', ' ') }}</small>
+        </button>
+        <button
+          class="macro-list__add"
+          type="button"
+          :disabled="macros.length >= capabilities.macros.maxCount"
+          @click="createMacro"
+        >
+          ＋ NEW MACRO
+        </button>
+      </aside>
+
+      <section v-if="selectedMacro" class="macro-editor">
+        <div class="macro-editor__toolbar">
+          <div class="mouse-field macro-name">
+            <label for="macro-name">MACRO NAME</label>
+            <input
+              id="macro-name"
+              type="text"
+              :value="selectedMacro.name"
+              @change="updateMacro({ name: eventValue($event) })"
+            />
+          </div>
+          <button
+            class="mouse-button record-button"
+            :class="{ 'is-recording': recording }"
+            type="button"
+            @click="recording ? stopRecording() : startRecording()"
+          >
+            {{ recording ? '■ STOP · ESC' : '● RECORD KEYS' }}
+          </button>
+          <button class="mouse-button mouse-button--danger" type="button" @click="deleteMacro">
+            DELETE
+          </button>
+        </div>
+
+        <div class="repeat-row">
+          <div class="mouse-field">
+            <label for="repeat-mode">REPEAT MODE</label>
+            <select
+              id="repeat-mode"
+              :value="selectedMacro.repeatMode"
+              @change="updateMacro({ repeatMode: eventValue($event) as MacroRepeatMode })"
+            >
+              <option v-for="mode in capabilities.macros.repeatModes" :key="mode" :value="mode">
+                {{ mode.replace('-', ' ') }}
+              </option>
+            </select>
+          </div>
+          <div v-if="selectedMacro.repeatMode === 'count'" class="mouse-field">
+            <label for="repeat-count">REPEAT COUNT</label>
+            <input
+              id="repeat-count"
+              type="number"
+              min="1"
+              max="999"
+              :value="selectedMacro.repeatCount"
+              @change="updateMacro({ repeatCount: eventNumber($event) })"
+            />
+          </div>
+        </div>
+
+        <div v-if="selectedMacro.actions.length" class="macro-actions">
+          <div
+            v-for="(action, index) in selectedMacro.actions"
+            :key="action.id"
+            class="macro-action-row"
+          >
+            <span>{{ (index + 1).toString().padStart(2, '0') }}</span>
+            <select
+              class="mouse-select"
+              :value="action.type"
+              @change="updateAction(action.id, { type: eventValue($event) as MacroActionType })"
+            >
+              <option v-for="type in actionTypes" :key="type" :value="type">
+                {{ type.replace('-', ' ') }}
+              </option>
+            </select>
+            <input
+              class="mouse-input"
+              :type="action.type === 'delay' || action.type === 'wheel' ? 'number' : 'text'"
+              :value="action.value"
+              @change="
+                updateAction(action.id, {
+                  value:
+                    action.type === 'delay' || action.type === 'wheel'
+                      ? eventNumber($event)
+                      : eventValue($event),
+                })
+              "
+            />
+            <div class="macro-action-row__tools">
+              <button type="button" aria-label="Move action up" @click="moveAction(index, -1)">
+                ↑
+              </button>
+              <button type="button" aria-label="Move action down" @click="moveAction(index, 1)">
+                ↓
+              </button>
+              <button type="button" aria-label="Delete action" @click="removeAction(action.id)">
+                ×
+              </button>
+            </div>
+          </div>
+        </div>
+        <div v-else class="mouse-empty">NO ACTIONS · RECORD KEYS OR ADD AN ACTION</div>
+
+        <button
+          class="mouse-button add-action"
+          type="button"
+          :disabled="selectedMacro.actions.length >= capabilities.macros.maxActionsPerMacro"
+          @click="addAction"
+        >
+          ＋ ADD ACTION
+        </button>
+      </section>
+
+      <section v-else class="mouse-empty">CREATE A MACRO TO BEGIN</section>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.macro-layout {
+  display: grid;
+  grid-template-columns: 250px minmax(0, 1fr);
+  gap: 14px;
+}
+
+.macro-list {
+  display: grid;
+  gap: 7px;
+  align-content: start;
+}
+
+.macro-list button {
+  display: grid;
+  gap: 5px;
+  min-height: 76px;
+  padding: 12px 14px;
+  border: 1px solid var(--gx-border);
+  border-radius: 8px;
+  background: #0d0d0d;
+  color: var(--gx-text-muted);
+  text-align: left;
+}
+
+.macro-list button.is-active {
+  border-color: #777;
+  background: #181818;
+  box-shadow: inset 2px 0 0 var(--gx-text-primary);
+}
+
+.macro-list span,
+.macro-list small {
+  font-family: var(--gx-font-mono);
+  font-size: 0.57rem;
+  letter-spacing: 0.08em;
+}
+
+.macro-list strong {
+  color: var(--gx-text-primary);
+  font-size: 0.78rem;
+}
+
+.macro-list .macro-list__add {
+  place-items: center;
+  min-height: 50px;
+  border-style: dashed;
+  text-align: center;
+}
+
+.macro-editor {
+  display: grid;
+  gap: 18px;
+  align-content: start;
+  min-width: 0;
+  padding: 22px;
+  border: 1px solid var(--gx-border);
+  border-radius: var(--gx-radius-medium);
+  background: #101010;
+}
+
+.macro-editor__toolbar,
+.repeat-row {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) auto auto;
+  gap: 9px;
+  align-items: end;
+}
+
+.repeat-row {
+  grid-template-columns: minmax(180px, 280px) minmax(120px, 180px);
+}
+
+.record-button.is-recording {
+  border-color: var(--gx-status-error);
+  color: #ff8585;
+}
+
+.macro-actions {
+  display: grid;
+  gap: 6px;
+  max-height: 420px;
+  overflow-y: auto;
+}
+
+.macro-action-row {
+  display: grid;
+  grid-template-columns: 32px minmax(125px, 0.55fr) minmax(150px, 1fr) auto;
+  gap: 7px;
+  align-items: center;
+  padding: 8px;
+  border: 1px solid #292929;
+  border-radius: 7px;
+  background: #0a0a0a;
+}
+
+.macro-action-row > span {
+  color: #646464;
+  font-family: var(--gx-font-mono);
+  font-size: 0.6rem;
+  text-align: center;
+}
+
+.macro-action-row__tools {
+  display: flex;
+  gap: 3px;
+}
+
+.macro-action-row__tools button {
+  width: 30px;
+  height: 30px;
+  border: 1px solid #303030;
+  background: #101010;
+  color: var(--gx-text-muted);
+}
+
+.macro-action-row__tools button:hover {
+  border-color: #777;
+  color: var(--gx-text-primary);
+}
+
+.add-action {
+  width: 100%;
+  border-style: dashed;
+}
+
+@media (max-width: 800px) {
+  .macro-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .macro-list {
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  }
+
+  .macro-editor__toolbar {
+    grid-template-columns: 1fr;
+  }
+
+  .macro-action-row {
+    grid-template-columns: 28px 1fr;
+  }
+
+  .macro-action-row__tools {
+    grid-column: 2;
+  }
+}
+</style>

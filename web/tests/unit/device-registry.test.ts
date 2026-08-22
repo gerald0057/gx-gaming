@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { createDeviceRegistry } from '../../src/device/device-registry';
+import {
+  getActiveProfile,
+  replaceActiveProfileSettings,
+} from '../../src/device/mouse-configuration';
 import { createMockTransports } from '../../src/transport/mock-transport';
 
 describe('DeviceRegistry', () => {
@@ -13,19 +17,23 @@ describe('DeviceRegistry', () => {
     const falcon = registry.sessions.value[0]!;
     const vector = registry.sessions.value[1]!;
 
-    await registry.updateMouseConfiguration(falcon.device.id, {
-      ...falcon.configuration,
-      cpi: 3200,
+    const falconProfile = getActiveProfile(falcon.configuration);
+    const updatedFalcon = replaceActiveProfileSettings(falcon.configuration, {
+      ...falconProfile.settings,
+      cpiStages: falconProfile.settings.cpiStages.map((stage) =>
+        stage.id === falconProfile.settings.activeCpiStage ? { ...stage, x: 3200, y: 3200 } : stage,
+      ),
     });
+    await registry.updateMouseConfiguration(falcon.device.id, updatedFalcon);
 
-    expect(falcon.configuration.cpi).toBe(3200);
+    expect(getActiveProfile(falcon.configuration).settings.cpiStages[2]!.x).toBe(3200);
     expect(falcon.dirty).toBe(true);
-    expect(vector.configuration.cpi).toBe(800);
+    expect(getActiveProfile(vector.configuration).settings.cpiStages[1]!.x).toBe(800);
     expect(vector.dirty).toBe(false);
 
     await registry.saveMouseConfiguration(falcon.device.id);
 
     expect(falcon.dirty).toBe(false);
-    expect(vector.configuration.cpi).toBe(800);
+    expect(getActiveProfile(vector.configuration).settings.cpiStages[1]!.x).toBe(800);
   });
 });
