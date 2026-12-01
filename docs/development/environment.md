@@ -37,7 +37,7 @@ tools/doctor --help
 - 浏览器：支持 WebHID 的 Chrome、Edge 或 Chromium 桌面版。
 - Linux 真机调试：可能需要针对 GX VID/PID 的 udev 规则。
 
-具体版本以 `web/package.json` 和 `web/package-lock.json` 为准。
+具体版本以根目录 `package.json`、`package-lock.json` 和各工作区的 `package.json` 为准。
 
 ## 结果解释
 

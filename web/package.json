@@ -19,22 +19,11 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
-    "vue": "3.5.41"
+    "vue": "3.5.41",
+    "@gx-gaming/device-contracts": "0.1.0",
+    "@gx-gaming/mouse-model": "0.1.0",
+    "@gx-gaming/reference-mouse": "0.1.0",
+    "@gx-gaming/device-runtime": "0.1.0"
   },
-  "devDependencies": {
-    "@playwright/test": "1.62.1",
-    "@types/node": "22.20.1",
-    "@vitejs/plugin-vue": "6.0.8",
-    "@vue/test-utils": "2.4.11",
-    "eslint": "10.8.1",
-    "eslint-config-prettier": "10.1.8",
-    "eslint-plugin-vue": "10.10.0",
-    "happy-dom": "20.11.2",
-    "prettier": "3.9.6",
-    "typescript": "6.0.3",
-    "typescript-eslint": "8.67.0",
-    "vite": "8.2.1",
-    "vitest": "4.1.11",
-    "vue-tsc": "3.3.10"
-  }
+  "gxLayer": 5
 }

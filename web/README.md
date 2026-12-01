@@ -1,50 +1,22 @@
 # Web
 
-GX-Gaming Vue 3 Web 配置应用。当前使用 Mock Transport 开发四类设备中心、多设备实例选择和鼠标配置体验，尚未接入真实 WebHID。
+Vue 3 配置界面。开发、安装、检查和构建从仓库根目录执行，统一使用根锁文件。
 
-## 开发命令
+- `src/app/App.vue`：应用装配，创建参考设备会话并在卸载时释放管理器。
+- `src/bindings/vue/use-device-registry.ts`：接收外部管理器并订阅快照；绑定销毁只取消订阅，不关闭外部会话。
+- `src/app/models.ts`：页面分类、导航与鼠标快照类型。
+- `src/features/mouse`：配置交互；默认、重置和 JSON 导入使用同一个型号模型。
+- `src/components`：通用组件。
 
-```text
+网页不拼接 USB 帧，也不持有 HIDDevice。旧的 `src/device`、`src/transport` 和 `src/protocol` 已迁出，SDK 通过公开 workspace 包入口消费。
+
+```sh
+# 仓库根目录
 npm ci
 npm run dev
-```
-
-## 质量检查
-
-```text
-npm run format:check
-npm run lint
-npm run typecheck
 npm run test:unit
 npm run build
-```
-
-E2E 测试默认使用本机 Chrome：
-
-```text
 npm run test:e2e
 ```
 
-```text
-web/
-├── src/
-│   ├── app/                 应用启动、路由和全局边界
-│   ├── components/          通用 UI 组件
-│   ├── features/
-│   │   ├── mouse/           鼠标功能
-│   │   ├── keyboard/        键盘扩展
-│   │   ├── wireless-mic/    无线麦扩展
-│   │   └── headset/         电竞耳机扩展
-│   ├── device/              设备领域模型
-│   ├── protocol/            TypeScript 协议实现
-│   ├── transport/           WebHID 与 Mock Transport
-│   ├── styles/              设计令牌和样式
-│   └── assets/              本地资源
-├── public/                  不经构建处理的静态资源
-└── tests/
-    ├── unit/
-    ├── integration/
-    └── e2e/
-```
-
-依赖方向和维护规则见 [Web 架构](../docs/architecture/web.md)。
+当前展示虚拟参考鼠标；真实配对与私有协议需要目标固件约定。页面中的占位维护入口不代表已支持真实 OTA/RF。

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import type { DeviceKind, MouseDeviceSession } from '../device/models';
+import type { DeviceKind } from '@gx-gaming/device-contracts';
+import type { MouseDeviceSession } from '../app/models';
 
 defineProps<{
   kind: DeviceKind;

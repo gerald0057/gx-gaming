@@ -1,0 +1,35 @@
+{
+  "files": [],
+  "references": [
+    {
+      "path": "packages/transport/hid"
+    },
+    {
+      "path": "packages/protocol/business/contracts"
+    },
+    {
+      "path": "packages/protocol/maintenance"
+    },
+    {
+      "path": "packages/feature/config"
+    },
+    {
+      "path": "packages/feature/maintenance/ota"
+    },
+    {
+      "path": "packages/feature/maintenance/rf-test"
+    },
+    {
+      "path": "packages/device/contracts"
+    },
+    {
+      "path": "packages/device/model/mouse"
+    },
+    {
+      "path": "packages/device/definition/reference-mouse"
+    },
+    {
+      "path": "packages/device/runtime"
+    }
+  ]
+}

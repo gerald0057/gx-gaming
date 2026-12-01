@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { DeviceKind } from '../device/models';
+import type { DeviceKind } from '@gx-gaming/device-contracts';
 
 defineProps<{
   kind: DeviceKind;

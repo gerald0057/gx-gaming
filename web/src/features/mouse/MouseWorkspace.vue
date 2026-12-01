@@ -5,15 +5,15 @@ import {
   createDefaultConfiguration,
   getActiveProfile,
   replaceActiveProfileSettings,
-} from '../../device/mouse-configuration';
+} from '@gx-gaming/mouse-model';
+import type { DeviceSummary } from '@gx-gaming/device-contracts';
+import type { MouseModule } from '../../app/models';
 import type {
-  DeviceSummary,
   MouseCapabilities,
   MouseConfiguration,
   MouseMacro,
-  MouseModule,
   MouseProfileSettings,
-} from '../../device/models';
+} from '@gx-gaming/mouse-model';
 import MouseButtonsPanel from './MouseButtonsPanel.vue';
 import MouseDevicePanel from './MouseDevicePanel.vue';
 import MouseLightingPanel from './MouseLightingPanel.vue';
@@ -60,14 +60,7 @@ const factoryReset = (): void => {
   const defaultRate = props.capabilities.reportRates.includes(1000)
     ? 1000
     : (props.capabilities.reportRates[0] ?? 125);
-  emit(
-    'update',
-    createDefaultConfiguration(
-      props.capabilities.buttonIds,
-      props.capabilities.profileCount,
-      defaultRate,
-    ),
-  );
+  emit('update', createDefaultConfiguration(props.capabilities, defaultRate));
 };
 </script>
 
@@ -83,9 +76,9 @@ const factoryReset = (): void => {
         <span>ACTIVE PROFILE</span>
         <strong>{{ activeProfile.name }}</strong>
       </div>
-      <div class="sync-state" :data-state="dirty ? 'dirty' : saving ? 'saving' : 'synced'">
+      <div class="sync-state" :data-state="saving ? 'saving' : dirty ? 'dirty' : 'synced'">
         <span></span>
-        {{ dirty ? 'UNSAVED' : saving ? 'SAVING' : 'SYNCED' }}
+        {{ saving ? 'SAVING' : dirty ? 'UNSAVED' : 'SYNCED' }}
       </div>
     </header>
 

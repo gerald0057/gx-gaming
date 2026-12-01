@@ -8,23 +8,23 @@ stages:
   - deploy
 
 variables:
-  NPM_CONFIG_CACHE: "$CI_PROJECT_DIR/.npm"
+  NPM_CONFIG_CACHE: '$CI_PROJECT_DIR/.npm'
 
 verify-web:
   stage: verify
   cache:
     key:
       files:
-        - web/package-lock.json
+        - package-lock.json
     paths:
       - .npm/
   script:
     - tools/doctor
-    - cd web
     - npm ci --prefer-offline
     - npm run format:check
     - npm run lint
     - npm run typecheck
+    - npm run check:boundaries
     - npm run test:unit
     - npm run build
   artifacts:

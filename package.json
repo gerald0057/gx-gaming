@@ -1,0 +1,52 @@
+{
+  "name": "gx-gaming",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "workspaces": [
+    "web",
+    "packages/transport/hid",
+    "packages/protocol/business/contracts",
+    "packages/protocol/maintenance",
+    "packages/feature/config",
+    "packages/feature/maintenance/ota",
+    "packages/feature/maintenance/rf-test",
+    "packages/device/contracts",
+    "packages/device/model/mouse",
+    "packages/device/definition/reference-mouse",
+    "packages/device/runtime"
+  ],
+  "scripts": {
+    "dev": "npm run build:packages && npm run dev --workspace @gx-gaming/web",
+    "build:packages": "tsc -b tsconfig.packages.json",
+    "build": "npm run build:packages && npm run build --workspace @gx-gaming/web",
+    "typecheck": "npm run build:packages && npm run typecheck --workspace @gx-gaming/web",
+    "test:unit": "npm run build:packages && npm run test:packages && npm run test:unit --workspace @gx-gaming/web",
+    "test:e2e": "npm run build && npm run test:e2e --workspace @gx-gaming/web",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "check:boundaries": "node tools/check-boundaries.mjs",
+    "test:packages": "vitest run",
+    "verify:packages": "npm run build:packages && node tools/verify-packages.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.62.1",
+    "@types/node": "22.20.1",
+    "@vitejs/plugin-vue": "6.0.8",
+    "@vue/test-utils": "2.4.11",
+    "eslint": "10.8.1",
+    "eslint-config-prettier": "10.1.8",
+    "eslint-plugin-vue": "10.10.0",
+    "happy-dom": "20.11.2",
+    "prettier": "3.9.6",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.67.0",
+    "vite": "8.2.1",
+    "vitest": "4.1.11",
+    "vue-tsc": "3.3.10"
+  }
+}

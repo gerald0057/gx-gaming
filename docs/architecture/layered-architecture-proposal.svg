@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg class="layers" width="1280" height="1120" viewBox="0 0 1280 1120" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="layered-architecture-proposal-title layered-architecture-proposal-desc" id="layered-architecture-proposal-root">
+<title id="layered-architecture-proposal-title">GX-Gaming 网驱分层架构</title>
+<desc id="layered-architecture-proposal-desc">六个层级由上至下为界面、设备、功能、协议、HID 传输和平台；应用配置依赖可替换业务协议，OTA 与 RF 测试依赖稳定维护协议，每台设备拥有独立会话。</desc>
+<defs>
+      <style>#layered-architecture-proposal-root { --paper: #f5f5f5;
+        --paper-2: #ececec;
+        --ink: #2d3142;
+        --muted: #4f5d75;
+        --soft: #5a6580;
+        --accent: #bf4520;
+        --accent-tint: rgba(191, 69, 32, 0.08);
+        --rule: rgba(45, 49, 66, 0.16);
+        --sans: "Noto Sans CJK SC", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+        --serif: "Noto Serif CJK SC", "Songti SC", SimSun, serif;
+        --mono: ui-monospace, "Noto Sans CJK SC", monospace; }
+      #layered-architecture-proposal-root { color: var(--ink); font-family: var(--sans); }
+      #layered-architecture-proposal-root .eyebrow, #layered-architecture-proposal-root .meta { color: var(--muted); font-family: var(--mono); font-size: 12px; }
+      #layered-architecture-proposal-root code { font-family: var(--mono); font-size: 0.92em; overflow-wrap: anywhere; }
+      #layered-architecture-proposal-root figure { margin: 0; }
+      #layered-architecture-proposal-root figcaption { color: var(--muted); font-size: 14px; margin-top: 10px; }
+      #layered-architecture-proposal-root .diagram-container { width: 100%; overflow-x: auto; }
+      #layered-architecture-proposal-root .layers { min-width: 1280px; height: auto; }
+      #layered-architecture-proposal-root .instances { min-width: 1120px; }
+      #layered-architecture-proposal-root text { font-family: var(--sans); fill: var(--ink); }
+      #layered-architecture-proposal-root .technical { font-family: var(--mono); font-size: 12px; fill: var(--muted); }
+      #layered-architecture-proposal-root .name { font-size: 18px; font-weight: 600; }
+      #layered-architecture-proposal-root .detail { font-size: 14px; fill: var(--muted); }
+      #layered-architecture-proposal-root .index { font-family: var(--mono); font-size: 14px; fill: var(--muted); }
+      #layered-architecture-proposal-root .legend { font-size: 14px; fill: var(--muted); }
+      #layered-architecture-proposal-root .line { fill: none; stroke: var(--muted); stroke-width: 1.4; }
+      #layered-architecture-proposal-root .band { fill: var(--paper); stroke: var(--muted); stroke-width: 1; }
+      #layered-architecture-proposal-root .alt { fill: var(--paper-2); }
+      #layered-architecture-proposal-root .focal { fill: var(--accent-tint); stroke: var(--accent); stroke-width: 1.2; }
+      #layered-architecture-proposal-root .formal-title { font-family: "Noto Serif CJK SC", "Songti SC", SimSun, serif; font-size: 32px; font-weight: 600; fill: #203047; }
+      #layered-architecture-proposal-root .formal-name { font-family: "Noto Sans CJK SC", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif; font-size: 20px; font-weight: 600; fill: #203047; }
+      #layered-architecture-proposal-root .formal-detail { font-family: "Noto Sans CJK SC", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif; font-size: 16px; fill: #4a5f76; }
+      #layered-architecture-proposal-root .formal-label { font-family: "Noto Sans CJK SC", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif; font-size: 14px; fill: #4a5f76; }
+      #layered-architecture-proposal-root .formal-path { font-family: ui-monospace, "Noto Sans CJK SC", monospace; font-size: 14px; fill: #4a5f76; }
+      #layered-architecture-proposal-root .formal-level { font-family: ui-monospace, "Noto Sans CJK SC", monospace; font-size: 20px; font-weight: 600; fill: #264c73; }
+      #layered-architecture-proposal-root .formal-api { font-family: ui-monospace, "Noto Sans CJK SC", monospace; font-size: 14px; fill: #264c73; }
+      #layered-architecture-proposal-root .formal-inverse { fill: #ffffff; }
+      #layered-architecture-proposal-root .formal-node { stroke-width: 1.2; }
+      #layered-architecture-proposal-root .formal-link { fill: none; stroke: #4a5f76; stroke-width: 1.6; }
+      #layered-architecture-proposal-root section { margin-top: 44px; padding-top: 30px; border-top: 1px solid var(--rule); }
+      #layered-architecture-proposal-root .table-wrap { width: 100%; overflow-x: auto; }
+      #layered-architecture-proposal-root table { width: 100%; border-collapse: collapse; text-align: left; font-size: 14px; }
+      #layered-architecture-proposal-root th, #layered-architecture-proposal-root td { padding: 12px 14px; vertical-align: top; border-bottom: 1px solid var(--rule); }
+      #layered-architecture-proposal-root th { color: var(--muted); font-size: 13px; font-weight: 600; }
+      #layered-architecture-proposal-root th:first-child, #layered-architecture-proposal-root td:first-child { padding-left: 0; }
+      #layered-architecture-proposal-root .notice { max-width: 980px; padding: 16px 20px; border-left: 2px solid var(--accent); background: var(--accent-tint); }
+      #layered-architecture-proposal-root .steps { margin: 0; padding-left: 24px; }
+      #layered-architecture-proposal-root .steps li { margin-bottom: 10px; }
+      #layered-architecture-proposal-root .tree { padding: 20px 24px; background: var(--paper-2); font-family: var(--mono); font-size: 13px; line-height: 1.85; white-space: pre; overflow-x: auto; }
+      #layered-architecture-proposal-root th, #layered-architecture-proposal-root td { min-width: 160px; }
+      #layered-architecture-proposal-root section { break-inside: avoid; }
+      #layered-architecture-proposal-root .diagram-container { overflow-x: visible; }</style><marker id="layered-architecture-proposal-formal-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0,8 3,0 6" fill="#4a5f76" /></marker></defs>
+<rect width="1280" height="1120" fill="#f8fafc" />
+<rect x="40" y="136" width="136" height="800" rx="4" fill="#edf1f6" />
+
+            <text class="formal-title" x="48" y="56">GX-Gaming 网驱分层架构</text>
+            <text class="formal-detail" x="48" y="88">可替换业务协议与稳定维护协议 · 功能独立 · 多设备隔离</text>
+            <text class="formal-path" x="1232" y="52" text-anchor="end">REV 03  /  2026-12-01</text>
+            <text class="formal-label" x="1232" y="88" text-anchor="end">依赖方向：由上至下</text>
+            <line x1="40" y1="112" x2="1232" y2="112" stroke="#8092a6" />
+            <text class="formal-level" x="60" y="168">L5</text>
+            <text class="formal-detail" x="60" y="196">界面层</text>
+            <text class="formal-label" x="60" y="212">PRESENTATION</text>
+            <text class="formal-level" x="60" y="288">L4</text>
+            <text class="formal-detail" x="60" y="316">设备层</text>
+            <text class="formal-label" x="60" y="332">DEVICE</text>
+            <text class="formal-level" x="60" y="432">L3</text>
+            <text class="formal-detail" x="60" y="460">功能层</text>
+            <text class="formal-label" x="60" y="476">FEATURES</text>
+            <text class="formal-level" x="60" y="600">L2</text>
+            <text class="formal-detail" x="60" y="628">协议层</text>
+            <text class="formal-label" x="60" y="644">PROTOCOLS</text>
+            <text class="formal-level" x="60" y="760">L1</text>
+            <text class="formal-detail" x="60" y="788">传输层</text>
+            <text class="formal-label" x="60" y="804">TRANSPORT</text>
+            <text class="formal-level" x="60" y="888">L0</text>
+            <text class="formal-detail" x="60" y="916">平台层</text>
+            <text class="formal-label" x="60" y="932">PLATFORM</text>
+            <rect class="formal-node" data-node-id="ui" x="208" y="136" width="1024" height="80" rx="4" fill="#ffffff" stroke="#8092a6" />
+            <text class="formal-name" x="232" y="168" data-owner="ui">交互界面与框架绑定</text>
+            <text class="formal-detail" x="232" y="196" data-owner="ui">设备中心 · 鼠标 / 键盘配置界面 · OTA / RF 工具 · Vue 绑定</text>
+            <rect x="208" y="224" width="1024" height="24" rx="2" fill="#e5edf6" stroke="#9eb0c6" />
+            <text class="formal-api" x="720" y="240" text-anchor="middle">DEVICE SERVICE API  ·  Snapshot / Configure / Upgrade / Test</text>
+            <rect class="formal-node" data-node-id="device" x="208" y="256" width="1024" height="112" rx="4" fill="#edf1f6" stroke="#8092a6" />
+            <text class="formal-name" x="232" y="288" data-owner="device">设备定义、型号模型与多设备会话</text>
+            <text class="formal-detail" x="232" y="316" data-owner="device">按型号装配协议与功能；每设备隔离配置、请求、维护作业，并协调运行 / 升级 / 测试模式</text>
+            <text class="formal-path" x="232" y="344" data-owner="device">packages/device/{contracts,model,definition,runtime}</text>
+            <g class="formal-link" marker-end="url(#layered-architecture-proposal-formal-arrow)"><path data-from="config" data-to="business" d="M400 520V568" /><path data-from="ota" data-to="maintenance" d="M772 520V568" /><path data-from="rf" data-to="maintenance" d="M1084 520V568" /></g>
+            <rect class="formal-node" data-node-id="config" x="208" y="400" width="384" height="120" rx="4" fill="#ffffff" stroke="#8092a6" />
+            <text class="formal-name" x="232" y="432" data-owner="config">应用配置模块</text>
+            <text class="formal-detail" x="232" y="460" data-owner="config">DPI / 回报率 / 按键 / Profile</text>
+            <text class="formal-detail" x="232" y="488" data-owner="config">读取、编辑、临时应用与保存</text>
+            <text class="formal-path" x="232" y="508" data-owner="config">feature/config</text>
+            <rect class="formal-node" data-node-id="ota" x="632" y="400" width="280" height="120" rx="4" fill="#ffffff" stroke="#8092a6" />
+            <text class="formal-name" x="656" y="432" data-owner="ota">OTA 升级模块</text>
+            <text class="formal-detail" x="656" y="460" data-owner="ota">ENTER_OTA、分块与校验</text>
+            <text class="formal-detail" x="656" y="488" data-owner="ota">私有命令与升级流程</text>
+            <text class="formal-path" x="656" y="508" data-owner="ota">feature/maintenance/ota</text>
+            <rect class="formal-node" data-node-id="rf" x="936" y="400" width="296" height="120" rx="4" fill="#ffffff" stroke="#8092a6" />
+            <text class="formal-name" x="960" y="432" data-owner="rf">RF 测试等私有模块</text>
+            <text class="formal-detail" x="960" y="460" data-owner="rf">测试参数、启动 / 停止与统计</text>
+            <text class="formal-detail" x="960" y="488" data-owner="rf">独立命令与功能流程</text>
+            <text class="formal-path" x="960" y="508" data-owner="rf">feature/maintenance/rf-test</text>
+            <rect class="formal-node" data-node-id="business" x="208" y="568" width="384" height="112" rx="4" fill="#ffffff" stroke="#8092a6" stroke-dasharray="5,4" />
+            <text class="formal-name" x="232" y="600" data-owner="business">客制业务协议</text>
+            <text class="formal-label" x="568" y="600" data-owner="business" text-anchor="end">可替换</text>
+            <text class="formal-detail" x="232" y="628" data-owner="business">帧 / 编码 / 路由 / 请求响应</text>
+            <text class="formal-path" x="232" y="656" data-owner="business">protocol/business/{contracts,gx}</text>
+            <rect class="formal-node" data-node-id="maintenance" x="632" y="568" width="600" height="112" rx="4" fill="#e5edf6" stroke="#264c73" />
+            <text class="formal-name" x="656" y="600" data-owner="maintenance">私有维护协议</text>
+            <text class="formal-label" x="1208" y="600" data-owner="maintenance" text-anchor="end">稳定</text>
+            <text class="formal-detail" x="656" y="628" data-owner="maintenance">稳定公共帧、版本、路由与请求响应；承载私有功能消息</text>
+            <text class="formal-path" x="656" y="656" data-owner="maintenance">protocol/maintenance</text>
+            <rect x="208" y="692" width="1024" height="24" rx="2" fill="#e5edf6" stroke="#9eb0c6" />
+            <text class="formal-api" x="720" y="708" text-anchor="middle">REPORT CHANNEL API  ·  Input / Output / Feature Reports  ·  Events / Errors</text>
+            <rect class="formal-node" data-node-id="hid" x="208" y="728" width="1024" height="104" rx="4" fill="#264c73" stroke="#264c73" />
+            <text class="formal-name formal-inverse" x="232" y="760" data-owner="hid">通用 HID 传输与物理连接仲裁</text>
+            <text class="formal-detail formal-inverse" x="232" y="788" data-owner="hid">授权与枚举 · Report 收发 · 发送队列 · 断开清理 · 物理连接独占</text>
+            <text class="formal-path formal-inverse" x="232" y="812" data-owner="hid">packages/transport/hid  ·  ReportChannel / HidConnection / LinkArbiter</text>
+            <rect class="formal-node" data-node-id="platform" x="208" y="864" width="1024" height="72" rx="4" fill="#edf1f6" stroke="#8092a6" />
+            <text class="formal-name" x="232" y="896" data-owner="platform">浏览器 WebHID 与 USB Vendor HID</text>
+            <text class="formal-detail" x="232" y="924" data-owner="platform">标准 Mouse / Keyboard HID 由操作系统独立处理实时输入</text>
+            <line x1="40" y1="968" x2="1232" y2="968" stroke="#8092a6" />
+            <text class="formal-label" x="48" y="996">依赖规则：仅向下依赖；同层依赖显式声明、无环。只有 HID 实现持有浏览器原生句柄。</text>
+            <text class="formal-label" x="48" y="1020">实例隔离：每设备拥有独立协议客户端、配置草稿与维护作业；共享物理链路统一仲裁。</text>
+            <text class="formal-label" x="48" y="1044">命令归属：ENTER_OTA 属于 OTA 功能模块，经维护协议发送；维护协议不依赖功能实现。</text>
+            <text class="formal-label" x="48" y="1068">图例：虚线边框 = 可替换业务协议；窄条带 = 公共 API；连线 = 功能模块对协议的依赖。</text>
+            <text class="formal-path" x="48" y="1096">REV 03 · 架构提案（非已实现） · 2026-12-01</text>
+            <text class="formal-label" x="1232" y="1096" text-anchor="end">分层版式参考：Zephyr 官方架构图</text>
+            </svg>

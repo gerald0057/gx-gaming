@@ -1,146 +1,36 @@
-# USB 配置协议
+# HID 与私有协议边界
 
-## USB 结构
+## 已实现的通用传输
 
-```text
-USB Composite Device
-├── Standard Mouse HID       操作系统实时输入
-├── Standard Keyboard HID    组合设备时可选
-├── Consumer Control HID     多媒体功能时可选
-└── Vendor Config HID        GX-Gaming 配置协议
-```
+`@gx-gaming/hid` 导出 ReportChannel 和平台后端契约；`@gx-gaming/hid/webhid` 导出浏览器适配器。
 
-配置接口必须独立于标准键鼠 Interface，使用 Vendor-defined Usage Page，避免浏览器访问受保护的键盘或鼠标集合。
+- Report 包含类型、ReportID 和 Uint8Array；发送时 ReportID 独立传给浏览器，不重复添加前缀。
+- Input 的 DataView 按 byteOffset/byteLength 复制，防止暴露原生缓冲区。
+- readFeature 返回平台提供的完整 Feature Report 字节，不擅自删除 ReportID 前缀。具体 codec 按协议解释。
+- 写入与 Feature 读取有序执行；超时关闭通道，结果可能未知，不自动重发。
+- 独占租约先收敛已接受的 I/O，阻止普通发送及观察者接收；释放后旧租约不能继续使用或关闭后续所有者的通道。
+- 浏览器句柄只由适配器私有持有。公开描述符使用临时主机 ID，不能替代设备稳定 UID。
 
-## 协议目标
+当前没有在真实硬件上验证。适配器测试仅替换浏览器 API 边界。
 
-- MCU 端固定内存、少拷贝、无动态分配也可实现。
-- 基础协议稳定，设备能力和命令可增量扩展。
-- 浏览器、设备模拟器和固件共享测试向量。
-- 支持小参数、Profile、宏和未来固件升级类大对象。
-- 固件承担最终权限、范围和一致性校验。
-
-## 逻辑帧
+## 两条协议链路
 
 ```text
-┌──────────┬─────────┬──────┬─────┬───────┬────────┐
-│ ReportID │ Version │ Type │ Seq │ Flags │ Length │
-├──────────┴─────────┴──────┴─────┴───────┴────────┤
-│ Command Domain / Command                          │
-├───────────────────────────────────────────────────┤
-│ TLV Payload                                       │
-└───────────────────────────────────────────────────┘
+应用配置服务 → 业务协议实现 → ReportChannel
+OTA / RF 私有功能 → 维护协议实现 → ReportChannel
 ```
 
-- 初始物理 Report 目标为 64 字节，但逻辑协议不得写死该值。
-- 所有多字节字段固定字节序。
-- `Seq` 关联请求与响应。
-- `Flags` 表达分片、最终包、事件、错误和需要确认等属性。
-- TLV 中未知类型可跳过，保证向前兼容。
+业务端口提供泛型配置的 read/apply/commit，供可替换的客制实现适配；这些软件方法并未冻结 USB 命令值。
 
-## 消息类型
+维护端口提供 domain/command/payload 的逻辑请求。字段字节宽度、字节序、响应格式和实际编码尚未确定。维护协议不导入 OTA/RF 功能；ENTER_OTA 由 OTA 功能定义并通过维护协议传输。
 
-| 类型 | 用途 |
-|---|---|
-| Request | Web 请求设备操作 |
-| Response | 设备返回状态与数据 |
-| Event | 设备主动通知状态变化 |
-| Chunk | 大对象分片 |
+## 实现真实 codec 前必须确认
 
-## 命令域
+1. 采用已有固件协议还是全新协议；提供对应源码/规范或明确设计权限。
+2. 两套协议的 Interface/Usage/ReportID、Report 类型与长度限制。
+3. 帧格式、请求关联、响应码、版本协商、分片和完整性校验。
+4. 应用态与 Bootloader 的身份关系、重新授权与重连策略。
+5. OTA 镜像格式、真实性验证、存储上限和失败恢复。
+6. RF 测试参数、统计格式、退出方式及与常规无线链路的资源冲突。
 
-| 范围 | 领域 |
-|---|---|
-| `0x00` | System：版本、能力、状态、错误 |
-| `0x10` | Device：身份、电量、固件信息 |
-| `0x20` | Profile：读取、切换、复制、提交 |
-| `0x30` | Mouse：CPI、回报率、传感器参数 |
-| `0x40` | Keyboard：矩阵、层、按键映射 |
-| `0x50` | Macro：元数据、动作和绑定 |
-| `0x60` | Lighting：灯效和颜色 |
-| `0x70` | Audio：麦克风和音频参数 |
-| `0xF0` | Maintenance：诊断和升级入口 |
-
-首版只实现 System、Device、Profile、Mouse 和 Macro。
-
-## 基础命令集合
-
-```text
-GET_PROTOCOL_INFO
-GET_CAPABILITIES
-GET_DEVICE_INFO
-GET_STATUS
-
-BEGIN_EDIT
-GET_PARAMETER
-SET_PARAMETER
-VALIDATE_EDIT
-APPLY_TEMPORARY
-COMMIT_EDIT
-ABORT_EDIT
-
-LIST_PROFILES
-GET_ACTIVE_PROFILE
-SWITCH_PROFILE
-
-BEGIN_OBJECT
-WRITE_CHUNK
-END_OBJECT
-ABORT_OBJECT
-```
-
-## 事务规则
-
-1. `BEGIN_EDIT` 返回事务 ID 和当前配置版本。
-2. 写操作必须携带事务 ID。
-3. 固件在 RAM 暂存区校验配置。
-4. `APPLY_TEMPORARY` 只改变运行状态，不写 Flash。
-5. `COMMIT_EDIT` 比较配置版本并原子持久化。
-6. 超时、断开或 `ABORT_EDIT` 丢弃暂存配置。
-
-## 扩展规则
-
-- 基础帧 major 版本不匹配时拒绝配置。
-- minor 版本通过能力位和未知 TLV 跳过实现兼容。
-- 新品类增加命令域，不修改基础 Transport。
-- 新参数由能力描述声明，网页不得盲发。
-- 大对象使用长度、偏移和最终摘要校验。
-- 错误码分为 Transport、Protocol、Validation、Storage 和 Device 五类。
-
-## 鼠标首版数据
-
-| 模块 | 参数 |
-|---|---|
-| CPI | 1～5 档、当前档、X/Y 值、范围、步长和轴联动 |
-| Rate | 按连接模式返回 125/250/500/1K/2K/4K/8K 支持列表 |
-| Sensor | LOD、Motion Sync、Angle Snapping、Ripple Control、Debounce |
-| Buttons | 左中右键和两个侧键的稳定物理 ID、逻辑动作、宏绑定 |
-| Profile | 名称、索引、活动状态、配置版本 |
-| Macro | 键盘/鼠标动作、延时、重复规则和存储限制 |
-| Lighting | 单 RGB Zone、效果、颜色、亮度、速度和空闲策略 |
-
-## 设备身份与能力
-
-量产设备必须通过 Vendor Config HID 返回稳定身份，网页不得用产品名称区分同型号设备。
-
-| 字段 | 约束 |
-|---|---|
-| Device UID | 设备生命周期内唯一且只读 |
-| Serial Number | 量产写入、售后可查询 |
-| Model / SKU | 区分产品和销售变体 |
-| VID / PID | 与当前枚举值一致 |
-| HW / FW / Bootloader | 独立版本字段 |
-| Protocol / Schema | 用于兼容检查和配置迁移 |
-| Capability Hash | 标识能力描述版本 |
-
-能力描述至少声明按键 ID、CPI 范围、回报率列表、Profile 数量、Macro 上限、RGB Zone、传感器特性和板载存储。网页只发送能力范围内的参数；固件仍需独立校验。
-
-2K/4K/8K 同时要求标准鼠标输入 Interface、USB 速度、传感器采样和固件数据链路支持，不得仅通过配置协议宣称支持。
-
-## 验证要求
-
-- C 与 TypeScript 编解码结果逐字节一致。
-- 覆盖最大/最小长度、未知 TLV、截断帧和乱序分片。
-- 模糊测试无越界、死循环和未受限内存分配。
-- 非法 CPI、回报率、按键 ID 和宏必须由固件拒绝。
-- 超时或断开后，事务和宏执行状态可安全清理。
+未确认上述内容时不以模拟设备数据或软件端口接口充当量产协议。

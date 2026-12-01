@@ -4,8 +4,9 @@ import {
   cloneMouseConfiguration,
   cloneProfileSettings,
   createDefaultProfileSettings,
-} from '../../device/mouse-configuration';
-import type { MouseCapabilities, MouseConfiguration } from '../../device/models';
+  validateMouseConfiguration,
+} from '@gx-gaming/mouse-model';
+import type { MouseCapabilities, MouseConfiguration } from '@gx-gaming/mouse-model';
 
 const props = defineProps<{
   capabilities: MouseCapabilities;
@@ -75,7 +76,7 @@ const resetProfile = (profileId: string): void => {
       profile.id === profileId
         ? {
             ...profile,
-            settings: createDefaultProfileSettings(props.capabilities.buttonIds, defaultRate),
+            settings: createDefaultProfileSettings(props.capabilities, defaultRate),
           }
         : profile,
     ),
@@ -96,17 +97,6 @@ const exportProfiles = (): void => {
   URL.revokeObjectURL(url);
 };
 
-const isConfiguration = (value: unknown): value is MouseConfiguration => {
-  if (!value || typeof value !== 'object') return false;
-  const candidate = value as { activeProfileId?: unknown; profiles?: unknown; macros?: unknown };
-  return (
-    typeof candidate.activeProfileId === 'string' &&
-    Array.isArray(candidate.profiles) &&
-    candidate.profiles.length > 0 &&
-    Array.isArray(candidate.macros)
-  );
-};
-
 const importProfiles = async (event: Event): Promise<void> => {
   const input = event.target as HTMLInputElement;
   const file = input.files?.[0];
@@ -114,13 +104,11 @@ const importProfiles = async (event: Event): Promise<void> => {
   importMessage.value = '';
   try {
     const parsed = JSON.parse(await file.text()) as unknown;
-    const envelope = parsed as { schema?: unknown; configuration?: unknown };
-    if (envelope.schema !== 'gx-mouse-profile' || !isConfiguration(envelope.configuration)) {
+    const envelope = parsed as { schema?: unknown; version?: unknown; configuration?: unknown };
+    if (!envelope || envelope.schema !== 'gx-mouse-profile' || envelope.version !== 1) {
       throw new Error('Unsupported profile file.');
     }
-    if (envelope.configuration.profiles.length > props.capabilities.profileCount) {
-      throw new Error('Profile count exceeds device capability.');
-    }
+    validateMouseConfiguration(envelope.configuration, props.capabilities);
     updateProfiles(envelope.configuration);
     importMessage.value = 'PROFILE FILE IMPORTED · REVIEW AND SAVE TO DEVICE';
   } catch (error) {

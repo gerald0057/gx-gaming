@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import type { DeviceSummary, MouseCapabilities } from '../../device/models';
+import type { DeviceSummary } from '@gx-gaming/device-contracts';
+import type { MouseCapabilities } from '@gx-gaming/mouse-model';
 
 const props = defineProps<{
   device: DeviceSummary;

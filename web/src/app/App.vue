@@ -4,16 +4,13 @@ import DeviceCard from '../components/DeviceCard.vue';
 import DeviceCategoryPreview from '../components/DeviceCategoryPreview.vue';
 import DeviceInstanceSelector from '../components/DeviceInstanceSelector.vue';
 import GxHeader from '../components/GxHeader.vue';
-import { createDeviceRegistry } from '../device/device-registry';
-import type {
-  ConnectionState,
-  DeviceCatalogItem,
-  DeviceKind,
-  MouseConfiguration,
-  MouseModule,
-} from '../device/models';
+import { useDeviceRegistry } from '../bindings/vue/use-device-registry';
+import { createDeviceManager, createDeviceSession } from '@gx-gaming/device-runtime';
+import { createReferenceMouseDefinitions } from '@gx-gaming/reference-mouse';
+import type { ConnectionState, DeviceKind } from '@gx-gaming/device-contracts';
+import type { DeviceCatalogItem, MouseModule } from './models';
+import type { MouseConfiguration } from '@gx-gaming/mouse-model';
 import MouseWorkspace from '../features/mouse/MouseWorkspace.vue';
-import { createMockTransports } from '../transport/mock-transport';
 
 const deviceCatalog: readonly DeviceCatalogItem[] = [
   {
@@ -50,7 +47,8 @@ const deviceCatalog: readonly DeviceCatalogItem[] = [
   },
 ];
 
-const registry = createDeviceRegistry(createMockTransports());
+const manager = createDeviceManager(createReferenceMouseDefinitions().map(createDeviceSession));
+const registry = useDeviceRegistry(manager);
 const selectedKind = ref<DeviceKind>('mouse');
 const selectedDeviceId = ref(registry.sessions.value[0]?.device.id ?? '');
 const selectedMouseModule = ref<MouseModule>('performance');
@@ -140,13 +138,13 @@ const selectMouseModule = (module: MouseModule): void => {
 
 const updateConfiguration = async (configuration: MouseConfiguration): Promise<void> => {
   if (selectedSession.value) {
-    await registry.updateMouseConfiguration(selectedSession.value.device.id, configuration);
+    await registry.updateConfiguration(selectedSession.value.device.uid, configuration);
   }
 };
 
 const saveConfiguration = async (): Promise<void> => {
   if (selectedSession.value) {
-    await registry.saveMouseConfiguration(selectedSession.value.device.id);
+    await registry.saveConfiguration(selectedSession.value.device.uid);
   }
 };
 
@@ -167,6 +165,7 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  void manager.dispose();
   window.removeEventListener('hashchange', readRoute);
   window.clearTimeout(pairNoticeTimer);
 });
@@ -245,8 +244,16 @@ onBeforeUnmount(() => {
         <button type="button" @click="registry.initialize">RETRY</button>
       </div>
 
+      <div
+        v-if="selectedSession?.errorMessage && selectedSession.connectionState === 'ready'"
+        class="error-panel"
+        role="alert"
+      >
+        {{ selectedSession.errorMessage }}
+      </div>
+
       <MouseWorkspace
-        v-else-if="selectedKind === 'mouse' && selectedSession"
+        v-if="selectedKind === 'mouse' && selectedSession?.connectionState === 'ready'"
         :key="selectedSession.device.id"
         :device="selectedSession.device"
         :capabilities="selectedSession.capabilities"
@@ -259,7 +266,7 @@ onBeforeUnmount(() => {
         @select-module="selectMouseModule"
       />
 
-      <DeviceCategoryPreview v-else :item="currentCatalogItem" />
+      <DeviceCategoryPreview v-if="selectedKind !== 'mouse'" :item="currentCatalogItem" />
     </main>
 
     <footer>

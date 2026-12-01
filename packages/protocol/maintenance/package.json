@@ -1,0 +1,23 @@
+{
+  "name": "@gx-gaming/maintenance-protocol",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "gxLayer": 2,
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -b"
+  },
+  "dependencies": {
+    "@gx-gaming/hid": "0.1.0"
+  }
+}

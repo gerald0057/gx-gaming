@@ -1,150 +1,53 @@
-# GX-Gaming 总体方案
+# GX-Gaming 分层架构
 
-## 1. 方案概述
+## 原则
 
-GX-Gaming 使用静态 Web 应用直接配置本机 USB 设备：
+下层可独立打包、脱离 Vue 消费。依赖向下；同层依赖必须显式声明且无环。软件端口不代表已冻结的固件帧格式。
 
-```text
-GitLab Pages / 独立静态服务器
-                │ HTTPS
-                ▼
-        Vue Web 配置应用
-                │ WebHID
-                ▼
-        Vendor Config HID
-                │
-                ▼
-          设备配置服务
-     ├─ Profile   ├─ CPI
-     ├─ 回报率    ├─ 按键映射
-     ├─ 宏        └─ 持久化
-
-标准 Mouse/Keyboard HID ─────────> 操作系统输入栈
-```
-
-网页不参与实时输入路径；关闭网页后，设备继续正常工作。
-
-## 2. 目标与边界
-
-### 当前目标
-
-- Vue 3、TypeScript、Vite 静态单页应用。
-- GitLab Pages 自动构建与发布。
-- Chrome/Edge 桌面浏览器通过 WebHID 配置设备。
-- 首版支持鼠标：CPI、回报率、Profile、按键映射和宏。
-- 同一 `dist/` 可部署到 GitLab Pages、Nginx、Caddy、对象存储或容器。
-
-### 暂不包含
-
-- 网页转发鼠标实时输入。
-- 自定义 PC 内核驱动。
-- Safari、Firefox 的原生 USB 配置支持。
-- 用户账户、云同步和远程设备控制。
-- 键盘、无线麦和电竞耳机的实际功能实现。
-
-## 3. 关键设计决策
-
-| 主题 | 决策 |
-|---|---|
-| USB 输入 | 使用标准 HID，由操作系统处理 |
-| USB 配置 | 使用独立 Vendor-defined HID Interface |
-| 浏览器通信 | WebHID，请求必须由用户动作触发 |
-| Web 框架 | Vue 3 Composition API + TypeScript |
-| 样式 | 原生 CSS、设计令牌，不引入重型 UI 库 |
-| 页面形态 | 静态 SPA，优先 Hash Router 或无路由首版 |
-| 协议 | 固定小帧头 + TLV + 命令域 |
-| 配置保存 | RAM 预览、校验、原子提交、延迟写 Flash |
-| 部署契约 | `dist/` 是唯一可部署产物 |
-| 环境差异 | 通过外部运行时配置处理，不编入业务模块 |
-
-## 4. 软件分层
+## 当前源码
 
 ```text
-Presentation
-  ├─ App Shell
-  ├─ Device Center
-  └─ Mouse Workspace
-
-Domain
-  ├─ Device Model
-  ├─ Capability Model
-  ├─ Profile Model
-  └─ Mouse Configuration
-
-Device SDK
-  ├─ Device Client
-  ├─ Command Service
-  ├─ Protocol Codec
-  └─ Transport Interface
-       ├─ WebHID Transport
-       └─ Mock Transport
+packages/
+├── transport/hid/                       # L1：ReportChannel；./webhid 为浏览器入口
+├── protocol/
+│   ├── business/contracts/              # L2：可替换配置端口
+│   └── maintenance/                     # L2：独立私有维护端口
+├── feature/
+│   ├── config/                          # L3：校验、复制与配置操作
+│   └── maintenance/
+│       ├── ota/                         # L3：升级服务接口
+│       └── rf-test/                     # L3：测试服务接口
+└── device/
+    ├── contracts/                       # L4：身份、定义、泛型快照
+    ├── model/mouse/                     # L4：鼠标类型、默认值与统一校验
+    ├── definition/reference-mouse/      # L4：虚拟设备和配置端口实现
+    └── runtime/                         # L4：会话、管理器与模式
+web/src/
+├── app/                                 # L5：装配与路由
+├── bindings/vue/                        # L5：订阅与交互错误展示
+├── features/mouse/                      # L5：鼠标配置面板
+└── components/                          # L5：通用 UI
 ```
 
-约束：UI 不直接调用 `navigator.hid`；协议层不依赖 Vue；Mock 与真机使用相同 Device SDK。
+目标分层图见 [SVG](layered-architecture-proposal.svg)。未来具体业务 codec 放在 business 下的独立实现目录；不为尚未确定的协议建立虚假实现。
 
-## 5. 设备能力模型
+## 状态与隔离
 
-网页连接后先读取能力，再生成配置项：
+每台设备有稳定 UID、独立配置服务和会话。快照不包含原生句柄，订阅者得到副本。配置值必须支持 `structuredClone`；定义通过 `isConfigurationEqual` 注入模型的比较规则，运行时不假设配置采用 JSON。设备确认值和编辑草稿分别维护；保存捕获版本，较早的提交完成不会覆盖较新的编辑。
 
-| 能力组 | 示例 |
-|---|---|
-| Identity | 型号、固件版本、序列号策略 |
-| Profile | 数量、活动 Profile、板载存储能力 |
-| Sensor | CPI 范围、步长、档位数、X/Y 独立能力 |
-| Performance | 支持的回报率、传感器能力 |
-| Buttons | 数量、物理位置、可绑定动作类型 |
-| Macro | 槽位数、最大长度、循环限制 |
-| Optional | 灯效、电量、无线状态、固件升级 |
+配置操作按设备串行，先排入写入队列再通知订阅者，允许订阅者继续发起编辑。连接和断开在独立的生命周期队列中执行；断开使旧连接代次失效，迟到响应不能改变当前会话，异步打开完成后也会依次关闭。写入失败保留草稿和错误信息。重新连接读取设备值，同时保留未保存草稿。订阅回调异常不会中断状态更新或资源清理。
 
-前端不得假设所有型号具有相同 CPI、按键数或 Profile 数量。
+维护操作先进入 preparing 并收敛配置队列，再进入 ota/rf-test；执行期间拒绝重连。维护结束后处于 recovering，必须重新连接确认状态才能恢复配置。HID 的独占租约隔离通道发送和接收，WebHID 适配器按原生句柄限制多个 host 重复占用；同一物理资源上的多个端点仍需由真实设备定义统一装配，不能靠 VID/PID 推断同一设备。
 
-## 6. 数据与状态
+## 当前实现与待确认项
 
-```text
-设备当前配置
-   │ READ
-   ▼
-Web 编辑副本
-   │ BEGIN_EDIT
-   ▼
-设备 RAM 暂存配置
-   ├─ APPLY_TEMPORARY
-   ├─ VALIDATE
-   ├─ COMMIT  ──> Flash
-   └─ ABORT   ──> 原配置
-```
+- 已实现：通用 HID、WebHID 适配器、配置服务、鼠标模型、虚拟参考设备、设备运行时、Vue 绑定与依赖检查。
+- 已定义接口：业务配置端口、维护请求端口、OTA 与 RF 服务。
+- 尚未实现：目标固件的业务/维护 codec、真实身份握手、OTA 私有命令、RF 私有命令及实际维护界面。
+- 待确认：沿用已有固件协议，或为网驱制定新协议；随后确认 ReportID、帧字段、命令空间、版本兼容、镜像验证和 Bootloader 关联。
 
-- UI 始终区分：设备值、编辑值、未保存状态。
-- Flash 保存使用版本号、CRC 和原子切换。
-- Profile 切换或宏中断时，固件负责释放残留按键状态。
+## 工程验证
 
-## 7. 可扩展路径
+根 workspace 管理版本与构建。包通过公开 exports 消费，TypeScript references 按直接依赖构建；生产源码不使用跨包相对导入。包依赖、上下层关系和依赖环由 `tools/check-boundaries.mjs` 检查。
 
-```text
-设备中心
-├─ Mouse      当前实现
-├─ Keyboard   后续独立 Feature 模块
-└─ Audio      后续独立 Feature 模块
-```
-
-新增设备品类只增加：能力定义、命令域、领域模型和页面模块，不修改 WebHID Transport 与基础帧协议。
-
-## 8. 质量门槛
-
-- TypeScript Strict 无错误。
-- 协议 C/TypeScript 使用同一组测试向量。
-- Mock 模式覆盖无硬件开发。
-- 页面构建不依赖 GitLab 专用环境变量。
-- 生产包不加载第三方运行时脚本。
-- GitLab Pages 与普通静态服务器使用同一构建产物验证。
-- USB 异常、断开、超时和配置回滚具有明确 UI 状态。
-
-## 9. 关联文档
-
-- [Web 架构](web.md)
-- [鼠标公版功能模型](mouse-reference.md)
-- [GX Gaming Logo 规范](brand-logo.md)
-- [USB 配置协议](usb-protocol.md)
-- [UI 与交互规范](ui-design.md)
-- [部署方案](deployment.md)
-- [安全边界](security.md)
+`tools/verify-packages.mjs` 在临时目录消费打包后的 SDK，验证核心声明不需要 DOM/Vue，并执行一次配置闭环。

@@ -6,7 +6,7 @@ import type {
   MouseCapabilities,
   MouseMacro,
   MouseMacroAction,
-} from '../../device/models';
+} from '@gx-gaming/mouse-model';
 
 const props = defineProps<{
   capabilities: MouseCapabilities;
@@ -106,6 +106,18 @@ const updateAction = (actionId: string, patch: Partial<MouseMacroAction>): void 
     actions: selectedMacro.value.actions.map((action) =>
       action.id === actionId ? { ...action, ...patch } : { ...action },
     ),
+  });
+};
+
+const changeActionType = (action: MouseMacroAction, type: MacroActionType): void => {
+  const category = (value: MacroActionType) => value.split('-')[0];
+  const defaults = { delay: 50, wheel: 1, key: 'KeyA', mouse: 'left' };
+  updateAction(action.id, {
+    type,
+    value:
+      category(action.type) === category(type)
+        ? action.value
+        : defaults[category(type) as keyof typeof defaults],
   });
 };
 
@@ -263,7 +275,7 @@ onBeforeUnmount(stopRecording);
             <select
               class="mouse-select"
               :value="action.type"
-              @change="updateAction(action.id, { type: eventValue($event) as MacroActionType })"
+              @change="changeActionType(action, eventValue($event) as MacroActionType)"
             >
               <option v-for="type in actionTypes" :key="type" :value="type">
                 {{ type.replace('-', ' ') }}

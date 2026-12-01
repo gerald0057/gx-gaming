@@ -1,0 +1,23 @@
+{
+  "name": "@gx-gaming/ota",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "gxLayer": 3,
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -b"
+  },
+  "dependencies": {
+    "@gx-gaming/maintenance-protocol": "0.1.0"
+  }
+}

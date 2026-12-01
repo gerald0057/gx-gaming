@@ -6,7 +6,7 @@ import type {
   MouseCapabilities,
   MouseMacro,
   MouseProfileSettings,
-} from '../../device/models';
+} from '@gx-gaming/mouse-model';
 
 const props = defineProps<{
   capabilities: MouseCapabilities;

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { MouseCapabilities, MouseLightingSettings } from '../../device/models';
+import type { MouseCapabilities, MouseLightingSettings } from '@gx-gaming/mouse-model';
 
 const props = defineProps<{
   capabilities: MouseCapabilities;
