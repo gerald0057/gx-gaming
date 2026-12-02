@@ -8,6 +8,9 @@
       "path": "packages/protocol/business/contracts"
     },
     {
+      "path": "packages/protocol/business/gx"
+    },
+    {
       "path": "packages/protocol/maintenance"
     },
     {

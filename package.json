@@ -10,6 +10,7 @@
     "web",
     "packages/transport/hid",
     "packages/protocol/business/contracts",
+    "packages/protocol/business/gx",
     "packages/protocol/maintenance",
     "packages/feature/config",
     "packages/feature/maintenance/ota",
