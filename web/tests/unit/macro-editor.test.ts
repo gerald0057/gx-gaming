@@ -1,6 +1,6 @@
 import { mount } from '@vue/test-utils';
 import { defineComponent, h, ref } from 'vue';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createReferenceMouseDefinitions } from '@gx-gaming/reference-mouse';
 import { validateMouseConfiguration } from '@gx-gaming/mouse-model';
 import MouseMacrosPanel from '../../src/features/mouse/MouseMacrosPanel.vue';
@@ -39,5 +39,50 @@ describe('macro editor', () => {
     }
     expect(rejected).toEqual([]);
     wrapper.unmount();
+  });
+  it('records a key-only device without inventing unsupported delay opcodes', async () => {
+    const definition = createReferenceMouseDefinitions()[0]!;
+    const configuration = ref(definition.createDefaultConfiguration());
+    configuration.value.macros = [
+      { id: 'macro-0', name: 'Key only', repeatMode: 'once', repeatCount: 1, actions: [] },
+    ];
+    const capabilities = {
+      ...definition.capabilities,
+      macroActionTypes: ['key-down', 'key-up'] as const,
+      macroMaxDelayMs: 1000,
+    };
+    const time = vi.spyOn(performance, 'now');
+    const wrapper = mount(
+      defineComponent(
+        () => () =>
+          h(MouseMacrosPanel, {
+            capabilities,
+            macros: configuration.value.macros,
+            onUpdate(macros) {
+              configuration.value = { ...configuration.value, macros };
+            },
+          }),
+      ),
+    );
+    try {
+      await wrapper
+        .findAll('button')
+        .find((button) => button.text().includes('RECORD KEYS'))!
+        .trigger('click');
+      time.mockReturnValue(100);
+      window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyA' }));
+      await wrapper.vm.$nextTick();
+      time.mockReturnValue(350);
+      window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyA' }));
+      await wrapper.vm.$nextTick();
+      expect(configuration.value.macros[0]!.actions.map((action) => action.type)).toEqual([
+        'key-down',
+        'key-up',
+      ]);
+      expect(configuration.value.macros[0]!.actions[1]!.delayBeforeMs).toBe(250);
+    } finally {
+      wrapper.unmount();
+      time.mockRestore();
+    }
   });
 });

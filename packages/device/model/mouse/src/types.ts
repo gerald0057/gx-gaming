@@ -17,9 +17,11 @@ export type MouseBindingAction =
   | 'profile-cycle'
   | 'lighting-toggle'
   | 'macro'
-  | 'disabled';
+  | 'disabled'
+  | 'device-action';
 
 export interface MouseButtonBinding {
+  deviceAction?: { kind: number; arg0: number; arg1: number; arg2: number };
   buttonId: MouseButtonId;
   action: MouseBindingAction;
   value?: string | undefined;
@@ -69,10 +71,13 @@ export interface MouseProfile {
 }
 
 export type MacroRepeatMode = 'once' | 'count' | 'while-pressed' | 'toggle';
-export type MacroActionType = 'key-down' | 'key-up' | 'mouse-down' | 'mouse-up' | 'wheel' | 'delay';
+export type MacroActionType =
+  'key-down' | 'key-up' | 'mouse-down' | 'mouse-up' | 'wheel' | 'delay' | 'device-action';
 
 export interface MouseMacroAction {
   id: string;
+  delayBeforeMs?: number;
+  deviceAction?: { delayMs: number; opcode: number; arg0: number; arg1: number };
   type: MacroActionType;
   value: string | number;
 }
@@ -85,7 +90,22 @@ export interface MouseMacro {
   actions: MouseMacroAction[];
 }
 
+export interface MousePowerSettings {
+  idleSeconds: number;
+  sleepSeconds: number;
+  wakeSources: number;
+  ledOffSeconds: number;
+}
+
 export interface MouseCapabilities {
+  previewSupported?: boolean;
+  profileNameMaxBytes?: number;
+  macroActionTypes?: readonly MacroActionType[];
+  macroMaxDelayMs?: number;
+  supportedActions?: readonly MouseBindingAction[];
+  profileManagement?: boolean;
+  lightingSpeed?: { min: number; max: number };
+  power?: { wakeSources: number; timeoutMaxSeconds: number };
   cpi: {
     min: number;
     max: number;
@@ -115,6 +135,7 @@ export interface MouseCapabilities {
 }
 
 export interface MouseConfiguration {
+  power?: MousePowerSettings;
   activeProfileId: string;
   profiles: MouseProfile[];
   macros: MouseMacro[];

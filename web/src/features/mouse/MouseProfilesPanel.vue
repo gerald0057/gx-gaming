@@ -18,8 +18,11 @@ const emit = defineEmits<{
 }>();
 
 const importMessage = ref('');
-let sequence = 0;
-const createId = (): string => `profile-${Date.now()}-${sequence++}`;
+const createId = (): string => {
+  let id = 1;
+  while (props.configuration.profiles.some((p) => p.id === `profile-${id}`)) id++;
+  return `profile-${id}`;
+};
 
 const updateProfiles = (configuration: MouseConfiguration): void => {
   emit('update', cloneMouseConfiguration(configuration));
@@ -33,7 +36,9 @@ const renameProfile = (profileId: string, name: string): void => {
   updateProfiles({
     ...props.configuration,
     profiles: props.configuration.profiles.map((profile) =>
-      profile.id === profileId ? { ...profile, name: name.trim() || profile.name } : profile,
+      profile.id === profileId
+        ? { ...profile, name: name.trim().length ? name : profile.name }
+        : profile,
     ),
   });
 };

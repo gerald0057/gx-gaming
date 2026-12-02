@@ -124,7 +124,7 @@ const formatInterval = (rate: number): string =>
             :step="capabilities.cpi.step"
             :value="activeStage.x"
             aria-label="CPI"
-            @input="updateActiveCpi('x', eventNumber($event))"
+            @change="updateActiveCpi('x', eventNumber($event))"
           />
           <input
             type="number"
@@ -147,7 +147,7 @@ const formatInterval = (rate: number): string =>
             :step="capabilities.cpi.step"
             :value="activeStage.y"
             aria-label="CPI Y"
-            @input="updateActiveCpi('y', eventNumber($event))"
+            @change="updateActiveCpi('y', eventNumber($event))"
           />
           <input
             type="number"
@@ -166,7 +166,15 @@ const formatInterval = (rate: number): string =>
           <input
             type="checkbox"
             :checked="settings.linkCpiAxes"
-            @change="emitSettings({ linkCpiAxes: eventChecked($event) })"
+            @change="
+              emitSettings({
+                linkCpiAxes: eventChecked($event),
+                cpiStages: settings.cpiStages.map((s) => ({
+                  ...s,
+                  y: eventChecked($event) ? s.x : s.y,
+                })),
+              })
+            "
           />
         </label>
         <button class="mouse-button mouse-button--danger" type="button" @click="removeActiveStage">
@@ -233,7 +241,7 @@ const formatInterval = (rate: number): string =>
           :step="capabilities.sensor.debounce.step"
           :value="settings.sensor.debounceMs"
           aria-label="Debounce"
-          @input="updateSensor({ debounceMs: eventNumber($event) })"
+          @change="updateSensor({ debounceMs: eventNumber($event) })"
         />
       </div>
 

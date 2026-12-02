@@ -17,7 +17,7 @@ const emit = defineEmits<{
 <template>
   <section class="device-selector" aria-label="Connected devices">
     <div class="device-selector__label">
-      <span>PHYSICAL DEVICES</span>
+      <span>AVAILABLE DEVICES</span>
       <strong>{{ kind.replace('-', ' ') }}</strong>
     </div>
 
@@ -34,9 +34,14 @@ const emit = defineEmits<{
         <span class="device-instance__number">{{ (index + 1).toString().padStart(2, '0') }}</span>
         <span class="device-instance__copy">
           <strong>{{ session.device.name }}</strong>
-          <small>{{ session.device.model }} · {{ session.connectionState }}</small>
+          <small
+            >{{ session.device.source === 'demo' ? 'DEMO' : 'USB' }} · {{ session.device.model }} ·
+            {{ session.connectionState }}</small
+          >
         </span>
-        <span v-if="session.dirty" class="device-instance__dirty">UNSAVED</span>
+        <span v-if="session.dirty || session.conflicted" class="device-instance__dirty"
+          >UNSAVED</span
+        >
         <span v-else class="device-instance__status" :data-state="session.connectionState"></span>
       </button>
     </div>

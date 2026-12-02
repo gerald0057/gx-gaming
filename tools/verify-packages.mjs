@@ -68,6 +68,10 @@ try {
     `
 import { createDeviceSession } from '@gx-gaming/device-runtime';
 import { createReferenceMouseDefinitions } from '@gx-gaming/reference-mouse';
+import { createGxClient } from '@gx-gaming/gx-protocol';
+import { createSimulatedGxMice } from '@gx-gaming/gx-mouse/simulator';
+export type GxClient = ReturnType<typeof createGxClient>;
+export type SimulatedDriver = Awaited<ReturnType<typeof createSimulatedGxMice>>;
 import type { ReportChannel } from '@gx-gaming/hid';
 export const session = createDeviceSession(createReferenceMouseDefinitions()[0]!);
 export type Channel = ReportChannel;
@@ -99,17 +103,23 @@ export type Channel = ReportChannel;
     `
 import assert from 'node:assert/strict';
 import { createDeviceManager, createDeviceSession } from '@gx-gaming/device-runtime';
-import { createReferenceMouseDefinitions } from '@gx-gaming/reference-mouse';
-const session = createDeviceSession(createReferenceMouseDefinitions()[0]);
-const manager = createDeviceManager([session]);
+import { createSimulatedGxMice } from '@gx-gaming/gx-mouse/simulator';
+const driver = await createSimulatedGxMice();
+const sessions = driver.definitions.map(createDeviceSession);
+const session = sessions[0];
+const manager = createDeviceManager(sessions);
 await manager.initialize();
 assert.equal(session.getSnapshot().connectionState, 'ready');
+session.setWriteMode('preview');
 const draft = session.getSnapshot().configuration;
 draft.profiles[0].settings.reportRate = 500;
-await session.updateConfiguration(draft); await session.saveConfiguration();
+await session.updateConfiguration(draft);
+assert.equal(session.getSnapshot().dirty, true);
+assert.equal(session.getSnapshot().deviceConfiguration.profiles[0].settings.reportRate, 1000);
+await session.saveConfiguration();
 assert.equal(session.getSnapshot().deviceConfiguration.profiles[0].settings.reportRate, 500);
 assert.equal(session.getSnapshot().dirty, false);
-await manager.dispose();
+await manager.dispose(); await driver.client.close();
 `,
   );
   run(process.execPath, ['smoke.mjs'], consumer);

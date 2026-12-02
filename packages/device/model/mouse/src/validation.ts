@@ -46,6 +46,7 @@ const bindingActions: readonly MouseBindingAction[] = [
   'lighting-toggle',
   'macro',
   'disabled',
+  'device-action',
 ];
 
 /** Model validation is shared by imports, defaults, editing and protocol results. */
@@ -94,12 +95,27 @@ export function validateMouseConfiguration(
       requireValue(typeof action.id === 'string' && !actionIds.has(action.id), 'Invalid action ID');
       actionIds.add(action.id);
       requireValue(
-        ['key-down', 'key-up', 'mouse-down', 'mouse-up', 'wheel', 'delay'].includes(
-          String(action.type),
-        ),
+        [
+          'key-down',
+          'key-up',
+          'mouse-down',
+          'mouse-up',
+          'wheel',
+          'delay',
+          'device-action',
+        ].includes(String(action.type)),
         'Invalid macro action',
       );
-      if (action.type === 'delay') integer(action.value, 0, Number.MAX_SAFE_INTEGER, 'macro delay');
+      if (action.delayBeforeMs !== undefined)
+        integer(action.delayBeforeMs, 0, 65535, 'macro pre-delay');
+      if (action.type === 'device-action') {
+        const raw = record(action.deviceAction, 'raw macro action');
+        integer(raw.delayMs, 0, 65535, 'macro delay');
+        integer(raw.opcode, 1, 6, 'macro opcode');
+        integer(raw.arg0, 0, 0xffffffff, 'macro arg0');
+        integer(raw.arg1, 0, 0xffffffff, 'macro arg1');
+      } else if (action.type === 'delay')
+        integer(action.value, 0, Number.MAX_SAFE_INTEGER, 'macro delay');
       else if (action.type === 'wheel')
         integer(action.value, -Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER, 'wheel action');
       else
@@ -110,11 +126,33 @@ export function validateMouseConfiguration(
     }
   }
 
+  requireValue(
+    !capabilities.power || config.power !== undefined,
+    'Power configuration is required',
+  );
+  if (config.power !== undefined) {
+    requireValue(capabilities.power, 'Power configuration unsupported');
+    const power = record(config.power, 'power');
+    for (const key of ['idleSeconds', 'sleepSeconds', 'ledOffSeconds'])
+      if (power[key] !== 0xffffffff)
+        integer(power[key], 0, capabilities.power.timeoutMaxSeconds, key);
+    integer(power.wakeSources, 0, 0xffffffff, 'wake sources');
+    requireValue(
+      ((power.wakeSources as number) & ~capabilities.power.wakeSources) === 0,
+      'Unsupported wake sources',
+    );
+  }
+
   for (const item of profiles) {
     const profile = record(item, 'profile');
     requireValue(
       typeof profile.name === 'string' && profile.name.trim().length > 0,
       'Invalid profile name',
+    );
+    requireValue(
+      new TextEncoder().encode(profile.name as string).length <=
+        (capabilities.profileNameMaxBytes ?? 32),
+      'Profile name exceeds the device byte limit',
     );
     const settings = record(profile.settings, 'profile settings');
     const stages = array(settings.cpiStages, 'CPI stages');
@@ -149,7 +187,13 @@ export function validateMouseConfiguration(
       'Unsupported report rate',
     );
     const sensor = record(settings.sensor, 'sensor settings');
-    integer(sensor.liftOffDistance, 0, Number.MAX_SAFE_INTEGER, 'lift-off distance');
+    requireValue(
+      typeof sensor.liftOffDistance === 'number' &&
+        Number.isFinite(sensor.liftOffDistance) &&
+        sensor.liftOffDistance >= 0 &&
+        Math.abs(sensor.liftOffDistance * 1000 - Math.round(sensor.liftOffDistance * 1000)) < 1e-6,
+      'Invalid lift-off distance',
+    );
     requireValue(
       capabilities.sensor.liftOffDistances.length === 0 ||
         capabilities.sensor.liftOffDistances.some((value) => value === sensor.liftOffDistance),
@@ -183,9 +227,20 @@ export function validateMouseConfiguration(
         binding.value === undefined || typeof binding.value === 'string',
         'Invalid binding value',
       );
+      if (binding.action === 'device-action') {
+        const raw = record(binding.deviceAction, 'raw button action');
+        integer(raw.kind, 0, 13, 'action kind');
+        for (const key of ['arg0', 'arg1', 'arg2']) integer(raw[key], 0, 0xffffffff, key);
+      }
       if (binding.action === 'macro' && binding.value)
         requireValue(macroIds.has(binding.value as string), 'Unknown macro binding');
-      if (binding.action === 'primary-click') hasPrimary = true;
+      if (
+        binding.action === 'primary-click' ||
+        (binding.action === 'device-action' &&
+          (binding.deviceAction as { kind: number; arg0: number }).kind === 1 &&
+          (binding.deviceAction as { arg0: number }).arg0 & 1)
+      )
+        hasPrimary = true;
     }
     requireValue(hasPrimary, 'At least one primary click binding is required');
     const lighting = record(settings.lighting, 'lighting');
@@ -203,7 +258,19 @@ export function validateMouseConfiguration(
       'Invalid lighting color',
     );
     integer(lighting.brightness, 0, 100, 'brightness');
-    integer(lighting.speed, 0, 100, 'lighting speed');
-    integer(lighting.idleTimeoutMinutes, 0, Number.MAX_SAFE_INTEGER, 'lighting idle timeout');
+    integer(
+      lighting.speed,
+      capabilities.lightingSpeed?.min ?? 0,
+      capabilities.lightingSpeed?.max ?? 100,
+      'lighting speed',
+    );
+    requireValue(
+      typeof lighting.idleTimeoutMinutes === 'number' &&
+        Number.isFinite(lighting.idleTimeoutMinutes) &&
+        lighting.idleTimeoutMinutes >= 0 &&
+        Math.abs(lighting.idleTimeoutMinutes * 60 - Math.round(lighting.idleTimeoutMinutes * 60)) <
+          1e-6,
+      'Invalid lighting idle timeout',
+    );
   }
 }

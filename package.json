@@ -18,7 +18,8 @@
     "packages/device/contracts",
     "packages/device/model/mouse",
     "packages/device/definition/reference-mouse",
-    "packages/device/runtime"
+    "packages/device/runtime",
+    "packages/device/definition/gx-mouse"
   ],
   "scripts": {
     "dev": "npm run build:packages && npm run dev --workspace @gx-gaming/web",

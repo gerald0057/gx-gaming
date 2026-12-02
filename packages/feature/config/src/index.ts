@@ -4,9 +4,10 @@ export type ConfigurationValidator<T> = (value: unknown) => asserts value is T;
 
 export interface ConfigurationService<T> {
   validate: ConfigurationValidator<T>;
-  read(): Promise<T>;
-  apply(value: T): Promise<void>;
+  read(source?: 'ram' | 'flash'): Promise<T>;
+  apply(value: T, options?: { preview?: boolean; base?: T }): Promise<void>;
   commit(value: T): Promise<T>;
+  reset?(options?: { preview?: boolean }): Promise<T>;
 }
 
 export function createConfigurationService<T>(
@@ -18,9 +19,21 @@ export function createConfigurationService<T>(
     return structuredClone(value);
   };
   return {
+    ...(protocol.reset
+      ? {
+          reset: async (options?: { preview?: boolean }) =>
+            checkedCopy(await protocol.reset!(options)),
+        }
+      : {}),
     validate,
-    read: async () => checkedCopy(await protocol.read()),
-    apply: async (value) => protocol.apply(checkedCopy(value)),
+    read: async (source) => checkedCopy(await protocol.read(source)),
+    apply: async (value, options) =>
+      protocol.apply(
+        checkedCopy(value),
+        options?.base !== undefined ? { ...options, base: checkedCopy(options.base) } : options,
+      ),
     commit: async (value) => checkedCopy(await protocol.commit(checkedCopy(value))),
   };
 }
+
+export { ConfigurationConflictError } from '@gx-gaming/business-protocol';

@@ -44,9 +44,19 @@ const actionLabels: Record<MouseBindingAction, string> = {
   'lighting-toggle': 'Lighting toggle',
   macro: 'Macro',
   disabled: 'Disabled',
+  'device-action': 'Device action (preserved)',
 };
 
-const actions = Object.keys(actionLabels) as MouseBindingAction[];
+const actions = computed(() =>
+  (Object.keys(actionLabels) as MouseBindingAction[])
+    .filter((action) =>
+      action === 'device-action'
+        ? selectedBinding.value?.action === action
+        : !props.capabilities.supportedActions ||
+          props.capabilities.supportedActions.includes(action),
+    )
+    .filter((action) => action !== 'macro' || props.macros.length > 0),
+);
 const selectedButtonId = ref<MouseButtonId>(props.capabilities.buttonIds[0] ?? 'left');
 const safetyMessage = ref('');
 const selectedBinding = computed(
@@ -61,6 +71,14 @@ const emitBindings = (bindings: MouseProfileSettings['buttons']): void => {
 
 const updateBinding = (action: MouseBindingAction, value?: string): void => {
   safetyMessage.value = '';
+  value ??=
+    action === 'keyboard'
+      ? 'KeyA'
+      : action === 'macro'
+        ? props.macros[0]?.id
+        : action === 'cpi-clutch'
+          ? String(props.capabilities.cpi.min)
+          : undefined;
   if (selectedButtonId.value === 'left' && action !== 'primary-click') {
     const anotherPrimary = props.settings.buttons.some(
       ({ buttonId, action: currentAction }) =>

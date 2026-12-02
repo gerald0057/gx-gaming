@@ -1,6 +1,6 @@
 import { computed, onScopeDispose, shallowRef } from 'vue';
 import type { DeviceManager } from '@gx-gaming/device-runtime';
-import type { DeviceSessionSnapshot } from '@gx-gaming/device-contracts';
+import type { ConfigurationWriteMode, DeviceSessionSnapshot } from '@gx-gaming/device-contracts';
 
 /** Vue owns subscriptions, not the device state machine. */
 export function useDeviceRegistry<TConfiguration, TCapabilities>(
@@ -39,6 +39,21 @@ export function useDeviceRegistry<TConfiguration, TCapabilities>(
     async updateConfiguration(uid: string, configuration: TConfiguration) {
       const session = manager.getSession(uid);
       if (session) await perform(uid, () => session.updateConfiguration(configuration));
+    },
+    async setWriteMode(uid: string, mode: ConfigurationWriteMode) {
+      const session = manager.getSession(uid);
+      if (session)
+        await perform(uid, async () => {
+          session.setWriteMode(mode);
+        });
+    },
+    async refreshConfiguration(uid: string) {
+      const session = manager.getSession(uid);
+      if (session) await perform(uid, () => session.refreshConfiguration(true));
+    },
+    async resetConfiguration(uid: string) {
+      const session = manager.getSession(uid);
+      if (session) await perform(uid, () => session.resetConfiguration());
     },
     async saveConfiguration(uid: string) {
       const session = manager.getSession(uid);

@@ -79,7 +79,7 @@ const eventChecked = (event: Event): boolean => (event.target as HTMLInputElemen
                 id="lighting-color"
                 type="color"
                 :value="lighting.color"
-                @input="update({ color: eventValue($event) })"
+                @change="update({ color: eventValue($event) })"
               />
               <input
                 type="text"
@@ -98,20 +98,20 @@ const eventChecked = (event: Event): boolean => (event.target as HTMLInputElemen
               min="0"
               max="100"
               :value="lighting.brightness"
-              @input="update({ brightness: eventNumber($event) })"
+              @change="update({ brightness: eventNumber($event) })"
             />
           </div>
 
           <div class="mouse-field">
-            <label for="lighting-speed">EFFECT SPEED · {{ lighting.speed }}%</label>
+            <label for="lighting-speed">EFFECT SPEED · {{ lighting.speed }}</label>
             <input
               id="lighting-speed"
               class="mouse-range"
               type="range"
-              min="0"
-              max="100"
+              :min="capabilities.lightingSpeed?.min ?? 0"
+              :max="capabilities.lightingSpeed?.max ?? 100"
               :value="lighting.speed"
-              @input="update({ speed: eventNumber($event) })"
+              @change="update({ speed: eventNumber($event) })"
             />
           </div>
 
@@ -122,7 +122,13 @@ const eventChecked = (event: Event): boolean => (event.target as HTMLInputElemen
               :value="lighting.idleTimeoutMinutes"
               @change="update({ idleTimeoutMinutes: eventNumber($event) })"
             >
-              <option :value="0">Never</option>
+              <option
+                v-if="![0, 1, 5, 10, 30].includes(lighting.idleTimeoutMinutes)"
+                :value="lighting.idleTimeoutMinutes"
+              >
+                {{ Math.round(lighting.idleTimeoutMinutes * 60) }} seconds
+              </option>
+              <option :value="0">0 seconds</option>
               <option :value="1">1 minute</option>
               <option :value="5">5 minutes</option>
               <option :value="10">10 minutes</option>
@@ -130,15 +136,6 @@ const eventChecked = (event: Event): boolean => (event.target as HTMLInputElemen
             </select>
           </div>
         </div>
-
-        <label class="mouse-toggle">
-          LINK LIGHTING TO PROFILE
-          <input
-            type="checkbox"
-            :checked="lighting.profileLinked"
-            @change="update({ profileLinked: eventChecked($event) })"
-          />
-        </label>
       </div>
     </div>
   </div>

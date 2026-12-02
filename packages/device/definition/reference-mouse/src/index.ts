@@ -153,16 +153,17 @@ function createReferenceMouse(
   };
   const configuration = createConfigurationService(
     {
-      async read() {
+      async read(source) {
         assertConnected();
-        return cloneMouseConfiguration(temporary);
+        return cloneMouseConfiguration(source === 'flash' ? persisted : temporary);
       },
-      async apply(value: MouseConfiguration) {
+      async apply(value: MouseConfiguration, options) {
         assertConnected();
         const epoch = generation;
         await delay(60);
         assertConnected(epoch);
         temporary = cloneMouseConfiguration(value);
+        if (!options?.preview) persisted = cloneMouseConfiguration(value);
       },
       async commit(value: MouseConfiguration) {
         assertConnected();

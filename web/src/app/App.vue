@@ -5,9 +5,19 @@ import DeviceCategoryPreview from '../components/DeviceCategoryPreview.vue';
 import DeviceInstanceSelector from '../components/DeviceInstanceSelector.vue';
 import GxHeader from '../components/GxHeader.vue';
 import { useDeviceRegistry } from '../bindings/vue/use-device-registry';
-import { createDeviceManager, createDeviceSession } from '@gx-gaming/device-runtime';
-import { createReferenceMouseDefinitions } from '@gx-gaming/reference-mouse';
-import type { ConnectionState, DeviceKind } from '@gx-gaming/device-contracts';
+import ConnectionDialog from '../components/ConnectionDialog.vue';
+import {
+  createAppDriver,
+  defaultConnectionSettings,
+  validateConnectionSettings,
+  type AppDriver,
+  type ConnectionSettings,
+} from './driver';
+import type {
+  ConfigurationWriteMode,
+  ConnectionState,
+  DeviceKind,
+} from '@gx-gaming/device-contracts';
 import type { DeviceCatalogItem, MouseModule } from './models';
 import type { MouseConfiguration } from '@gx-gaming/mouse-model';
 import MouseWorkspace from '../features/mouse/MouseWorkspace.vue';
@@ -47,13 +57,30 @@ const deviceCatalog: readonly DeviceCatalogItem[] = [
   },
 ];
 
-const manager = createDeviceManager(createReferenceMouseDefinitions().map(createDeviceSession));
+const props = defineProps<{ driver?: AppDriver }>();
+const driver =
+  props.driver ??
+  createAppDriver({ demo: new URLSearchParams(window.location.search).get('demo') === '1' });
+const manager = driver.manager;
 const registry = useDeviceRegistry(manager);
 const selectedKind = ref<DeviceKind>('mouse');
 const selectedDeviceId = ref(registry.sessions.value[0]?.device.id ?? '');
 const selectedMouseModule = ref<MouseModule>('performance');
 const pairNotice = ref('');
-let pairNoticeTimer: number | undefined;
+const connectionOpen = ref(false);
+const pairBusy = ref(false);
+const pairError = ref('');
+const connectionSettings = ref<ConnectionSettings>(
+  (() => {
+    try {
+      const saved = localStorage.getItem('gx-driver-connection-v1');
+      if (saved) return validateConnectionSettings(JSON.parse(saved));
+    } catch {
+      /* Use SDK defaults when stored preferences are invalid or unavailable. */
+    }
+    return defaultConnectionSettings();
+  })(),
+);
 
 const currentCatalogItem = computed(
   () => deviceCatalog.find(({ kind }) => kind === selectedKind.value) ?? deviceCatalog[0]!,
@@ -148,26 +175,76 @@ const saveConfiguration = async (): Promise<void> => {
   }
 };
 
-const showPairNotice = (): void => {
-  pairNotice.value = 'WEBHID PAIRING RESERVED · MOCK DEVICES ACTIVE';
-  window.clearTimeout(pairNoticeTimer);
-  pairNoticeTimer = window.setTimeout(() => {
-    pairNotice.value = '';
-  }, 3200);
+const showPairSettings = () => {
+  pairError.value = '';
+  connectionOpen.value = true;
+};
+const saveConnectionSettings = (value: ConnectionSettings) => {
+  connectionSettings.value = validateConnectionSettings(value);
+  try {
+    localStorage.setItem('gx-driver-connection-v1', JSON.stringify(connectionSettings.value));
+  } catch {
+    /* Connection can proceed without persistent browser preferences. */
+  }
+};
+const pair = async (value: ConnectionSettings) => {
+  if (pairBusy.value) return;
+  pairBusy.value = true;
+  pairError.value = '';
+  try {
+    saveConnectionSettings(value);
+    const uids = await driver.pair(value);
+    if (uids.length) {
+      selectedKind.value = 'mouse';
+      selectedDeviceId.value = manager.getSession(uids[0]!)!.getSnapshot().device.id;
+      writeRoute();
+      connectionOpen.value = false;
+    }
+  } catch (error) {
+    pairError.value = error instanceof Error ? error.message : String(error);
+  } finally {
+    pairBusy.value = false;
+  }
+};
+const loadDemo = async () => {
+  try {
+    await driver.loadDemo();
+    readRoute();
+    writeRoute();
+  } catch (error) {
+    pairNotice.value = String(error);
+  }
+};
+const setWriteMode = async (mode: ConfigurationWriteMode) => {
+  if (selectedSession.value) await registry.setWriteMode(selectedSession.value.device.uid, mode);
+};
+const refreshConfiguration = async () => {
+  if (selectedSession.value) await registry.refreshConfiguration(selectedSession.value.device.uid);
+};
+const resetConfiguration = async () => {
+  if (selectedSession.value) await registry.resetConfiguration(selectedSession.value.device.uid);
+};
+const disconnect = async () => {
+  if (selectedSession.value) await driver.disconnect(selectedSession.value.device.uid);
+  readRoute();
+  writeRoute();
 };
 
 onMounted(async () => {
   readRoute();
   window.addEventListener('hashchange', readRoute);
-  await registry.initialize();
+  try {
+    await driver.initialize();
+  } catch (error) {
+    pairNotice.value = error instanceof Error ? error.message : String(error);
+  }
   readRoute();
   writeRoute();
 });
 
 onBeforeUnmount(() => {
-  void manager.dispose();
+  void driver.dispose();
   window.removeEventListener('hashchange', readRoute);
-  window.clearTimeout(pairNoticeTimer);
 });
 </script>
 
@@ -194,7 +271,10 @@ onBeforeUnmount(() => {
           </div>
           <div class="section-status">
             <span>{{ registry.connectedCount.value.toString().padStart(2, '0') }} ONLINE</span>
-            <span>MOCK MODE</span>
+            <span>{{
+              selectedSession?.device.source === 'demo' ? 'DEMO DEVICE' : 'USB DEVICE CONTROL'
+            }}</span>
+            <button type="button" @click="loadDemo">TRY DEMO</button>
           </div>
         </div>
 
@@ -222,7 +302,7 @@ onBeforeUnmount(() => {
         :sessions="categorySessions"
         :selected-device-id="selectedDeviceId"
         @select="selectDevice"
-        @pair="showPairNotice"
+        @pair="showPairSettings"
       />
 
       <Transition name="notice">
@@ -237,11 +317,22 @@ onBeforeUnmount(() => {
       </div>
 
       <div
-        v-else-if="selectedKind === 'mouse' && selectedSession?.connectionState === 'error'"
+        v-else-if="
+          selectedKind === 'mouse' &&
+          (selectedSession?.connectionState === 'error' ||
+            selectedSession?.connectionState === 'disconnected')
+        "
         class="error-panel"
       >
         <span>{{ selectedSession.errorMessage }}</span>
-        <button type="button" @click="registry.initialize">RETRY</button>
+        <button
+          type="button"
+          @click="
+            selectedSession?.device.source === 'hid' ? showPairSettings() : registry.initialize()
+          "
+        >
+          RECONNECT
+        </button>
       </div>
 
       <div
@@ -259,19 +350,40 @@ onBeforeUnmount(() => {
         :capabilities="selectedSession.capabilities"
         :configuration="selectedSession.configuration"
         :active-module="selectedMouseModule"
-        :dirty="selectedSession.dirty"
+        :dirty="selectedSession.dirty || selectedSession.conflicted"
+        :conflicted="selectedSession.conflicted"
         :saving="selectedSession.saving"
+        :write-mode="selectedSession.writeMode"
+        :preview-supported="selectedSession.previewSupported"
         @update="updateConfiguration"
         @save="saveConfiguration"
+        @reset="resetConfiguration"
+        @reload="refreshConfiguration"
+        @write-mode="setWriteMode"
+        @disconnect="disconnect"
         @select-module="selectMouseModule"
       />
 
       <DeviceCategoryPreview v-if="selectedKind !== 'mouse'" :item="currentCatalogItem" />
     </main>
 
+    <ConnectionDialog
+      v-if="connectionOpen"
+      :supported="driver.webHidSupported"
+      :busy="pairBusy"
+      :error="pairError"
+      :settings="connectionSettings"
+      @close="connectionOpen = false"
+      @connect="pair"
+      @save="
+        saveConnectionSettings($event);
+        connectionOpen = false;
+      "
+    />
+
     <footer>
       <span>GX-Gaming / Web Configurator</span>
-      <span>MULTI-DEVICE CORE · MOCK TRANSPORT</span>
+      <span>INDEPENDENT DEVICE SETTINGS · USB / DEMO</span>
     </footer>
   </div>
 </template>
@@ -343,10 +455,15 @@ footer {
   gap: 8px;
 }
 
-.section-status span {
+.section-status span,
+.section-status button {
   padding: 8px 11px;
   border: 1px solid var(--gx-border);
   border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
 }
 
 .device-deck {

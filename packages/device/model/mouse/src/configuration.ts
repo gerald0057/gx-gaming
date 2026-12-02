@@ -87,7 +87,21 @@ export const createDefaultConfiguration = (
     name: `Profile ${index + 1}`,
     settings: createDefaultProfileSettings(capabilities, reportRate),
   }));
-  return { activeProfileId: profiles[0]!.id, profiles, macros: [] };
+  return {
+    activeProfileId: profiles[0]!.id,
+    profiles,
+    macros: [],
+    ...(capabilities.power
+      ? {
+          power: {
+            idleSeconds: 0xffffffff,
+            sleepSeconds: 0xffffffff,
+            wakeSources: 0,
+            ledOffSeconds: 0xffffffff,
+          },
+        }
+      : {}),
+  };
 };
 
 export const cloneProfileSettings = (settings: MouseProfileSettings): MouseProfileSettings => ({
@@ -106,6 +120,7 @@ const cloneMacro = (macro: MouseMacro): MouseMacro => ({
 });
 
 export const cloneMouseConfiguration = (configuration: MouseConfiguration): MouseConfiguration => ({
+  ...(configuration.power ? { power: { ...configuration.power } } : {}),
   activeProfileId: configuration.activeProfileId,
   profiles: configuration.profiles.map((profile) => ({
     ...profile,
@@ -154,3 +169,5 @@ export const replaceActiveProfileSettings = (
       : { ...profile, settings: cloneProfileSettings(profile.settings) },
   ),
 });
+
+export { equalValue as equalConfigurationValues };

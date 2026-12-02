@@ -1,16 +1,35 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import type { DeviceSummary } from '@gx-gaming/device-contracts';
-import type { MouseCapabilities } from '@gx-gaming/mouse-model';
+import type { MouseCapabilities, MousePowerSettings } from '@gx-gaming/mouse-model';
 
 const props = defineProps<{
   device: DeviceSummary;
   capabilities: MouseCapabilities;
+  power?: MousePowerSettings | undefined;
 }>();
 
 const emit = defineEmits<{
   factoryReset: [];
+  power: [value: MousePowerSettings];
 }>();
+
+const timeoutFields = [
+  { key: 'idleSeconds', label: 'Idle timeout (seconds)' },
+  { key: 'sleepSeconds', label: 'Sleep timeout (seconds)' },
+  { key: 'ledOffSeconds', label: 'LED off timeout (seconds)' },
+] as const;
+const previousTimeouts = new Map<string, number>();
+function setNever(key: 'idleSeconds' | 'sleepSeconds' | 'ledOffSeconds', never: boolean) {
+  if (!props.power || !props.capabilities.power) return;
+  if (never && props.power[key] !== 0xffffffff) previousTimeouts.set(key, props.power[key]);
+  emit('power', {
+    ...props.power,
+    [key]: never
+      ? 0xffffffff
+      : (previousTimeouts.get(key) ?? Math.min(60, props.capabilities.power.timeoutMaxSeconds)),
+  });
+}
 
 const confirmingReset = ref(false);
 const copied = ref(false);
@@ -23,7 +42,9 @@ const capabilityItems = computed(() => [
   `${props.capabilities.profileCount} onboard profile slots`,
   `${props.capabilities.rgbZoneCount} RGB zone`,
   `${props.capabilities.macros.maxCount} onboard macros`,
-  `${(props.capabilities.onboardStorageBytes / 1024).toFixed(0)} KB configuration storage`,
+  ...(props.capabilities.onboardStorageBytes
+    ? [`${(props.capabilities.onboardStorageBytes / 1024).toFixed(0)} KB configuration storage`]
+    : []),
 ]);
 
 const hex = (value: number): string => `0x${value.toString(16).padStart(4, '0').toUpperCase()}`;
@@ -112,32 +133,56 @@ const reset = (): void => {
       </section>
     </div>
 
-    <div class="diagnostics-grid">
-      <article>
-        <span class="diagnostic-dot"></span>
-        <div><strong>CONFIG STORAGE</strong><small>CRC VALID · DUAL COPY READY</small></div>
-        <b>PASS</b>
-      </article>
-      <article>
-        <span class="diagnostic-dot"></span>
-        <div><strong>SENSOR LINK</strong><small>TRACKING STREAM NOMINAL</small></div>
-        <b>PASS</b>
-      </article>
-      <article>
-        <span class="diagnostic-dot"></span>
-        <div><strong>BUTTON MATRIX</strong><small>5 / 5 INPUTS AVAILABLE</small></div>
-        <b>PASS</b>
-      </article>
-    </div>
+    <section v-if="power && capabilities.power" class="mouse-card power-settings">
+      <div class="mouse-card__header">
+        <div>
+          <span class="mouse-card__label">POWER</span>
+          <h4>Idle & sleep</h4>
+        </div>
+      </div>
+      <div class="mouse-grid">
+        <label v-for="field in timeoutFields" :key="field.key" class="mouse-field">
+          {{ field.label }}
+          <input
+            class="mouse-input"
+            type="number"
+            :aria-label="field.label"
+            :disabled="power[field.key] === 0xffffffff"
+            :value="power[field.key] === 0xffffffff ? '' : power[field.key]"
+            min="0"
+            :max="capabilities.power.timeoutMaxSeconds"
+            step="1"
+            @change="
+              emit('power', {
+                ...power,
+                [field.key]: Number(($event.target as HTMLInputElement).value),
+              })
+            "
+          />
+          <span
+            ><input
+              type="checkbox"
+              :aria-label="`${field.label} never`"
+              :checked="power[field.key] === 0xffffffff"
+              @change="setNever(field.key, ($event.target as HTMLInputElement).checked)"
+            />
+            Never</span
+          >
+        </label>
+      </div>
+    </section>
 
     <section class="maintenance-card">
       <div>
         <span class="mouse-card__label">MAINTENANCE</span>
         <h4>Recovery actions</h4>
-        <p>Factory reset creates a complete default draft. Save is still required to commit it.</p>
+        <p>
+          Restore device defaults using the selected write behavior. Preview changes need an
+          explicit save.
+        </p>
       </div>
       <div class="mouse-actions">
-        <button class="mouse-button" type="button" disabled>FIRMWARE UPDATE · PHASE 5</button>
+        <button class="mouse-button" type="button" disabled>FIRMWARE UPDATE · UNAVAILABLE</button>
         <button
           class="mouse-button mouse-button--danger"
           :class="{ 'is-confirming': confirmingReset }"

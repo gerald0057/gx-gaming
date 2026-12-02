@@ -22,7 +22,10 @@ export interface DeviceSummary {
   usbPid: number;
   connectionMode: ConnectionMode;
   available: boolean;
+  source?: 'demo' | 'hid';
 }
+
+export type ConfigurationWriteMode = 'immediate' | 'preview';
 
 export type DeviceMode = 'normal' | 'preparing' | 'ota' | 'rf-test' | 'recovering';
 export interface DeviceSnapshot<TConfiguration, TCapabilities> {
@@ -41,6 +44,9 @@ export interface DeviceSessionSnapshot<TConfiguration, TCapabilities> extends De
   saving: boolean;
   errorMessage: string;
   revision: number;
+  writeMode: ConfigurationWriteMode;
+  previewSupported: boolean;
+  conflicted: boolean;
 }
 export interface DeviceDefinition<TConfiguration, TCapabilities> {
   device: DeviceSummary;
@@ -49,6 +55,9 @@ export interface DeviceDefinition<TConfiguration, TCapabilities> {
   /** Model-owned equality; configurations must support structuredClone. */
   isConfigurationEqual(left: TConfiguration, right: TConfiguration): boolean;
   createDefaultConfiguration(): TConfiguration;
+  previewSupported?: boolean;
+  onConfigurationChanged?(listener: () => void): () => void;
+  onDisconnect?(listener: (error: Error) => void): () => void;
   connect(): Promise<void>;
   disconnect(): Promise<void>;
 }

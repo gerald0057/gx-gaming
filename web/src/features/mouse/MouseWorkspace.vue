@@ -2,11 +2,10 @@
 import { computed } from 'vue';
 import {
   cloneMouseConfiguration,
-  createDefaultConfiguration,
   getActiveProfile,
   replaceActiveProfileSettings,
 } from '@gx-gaming/mouse-model';
-import type { DeviceSummary } from '@gx-gaming/device-contracts';
+import type { ConfigurationWriteMode, DeviceSummary } from '@gx-gaming/device-contracts';
 import type { MouseModule } from '../../app/models';
 import type {
   MouseCapabilities,
@@ -28,12 +27,19 @@ const props = defineProps<{
   device: DeviceSummary;
   activeModule: MouseModule;
   dirty: boolean;
+  conflicted: boolean;
   saving: boolean;
+  writeMode: ConfigurationWriteMode;
+  previewSupported: boolean;
 }>();
 
 const emit = defineEmits<{
   update: [configuration: MouseConfiguration];
   save: [];
+  reset: [];
+  reload: [];
+  writeMode: [mode: ConfigurationWriteMode];
+  disconnect: [];
   selectModule: [module: MouseModule];
 }>();
 
@@ -46,6 +52,15 @@ const modules: readonly { id: MouseModule; index: string; label: string }[] = [
   { id: 'device', index: '06', label: 'Device' },
 ];
 
+const visibleModules = computed(() =>
+  modules.filter(
+    (module) =>
+      (module.id !== 'lighting' || props.capabilities.rgbZoneCount > 0) &&
+      (module.id !== 'macros' || props.capabilities.macros.maxCount > 0) &&
+      (module.id !== 'profiles' || props.capabilities.profileManagement !== false),
+  ),
+);
+
 const activeProfile = computed(() => getActiveProfile(props.configuration));
 
 const updateSettings = (settings: MouseProfileSettings): void => {
@@ -57,10 +72,7 @@ const updateMacros = (macros: MouseMacro[]): void => {
 };
 
 const factoryReset = (): void => {
-  const defaultRate = props.capabilities.reportRates.includes(1000)
-    ? 1000
-    : (props.capabilities.reportRates[0] ?? 125);
-  emit('update', createDefaultConfiguration(props.capabilities, defaultRate));
+  emit('reset');
 };
 </script>
 
@@ -68,7 +80,10 @@ const factoryReset = (): void => {
   <section class="mouse-workspace" aria-labelledby="mouse-workspace-title">
     <header class="mouse-workspace__header">
       <div>
-        <span>ACTIVE DEVICE / {{ device.connectionMode.toUpperCase() }}</span>
+        <span
+          >{{ device.source === 'demo' ? 'DEMO DEVICE' : 'CONNECTED DEVICE' }} /
+          {{ device.connectionMode.toUpperCase() }}</span
+        >
         <h2 id="mouse-workspace-title">{{ device.name }}</h2>
         <p>{{ device.model }} · {{ device.uid }} · FW {{ device.firmwareVersion }}</p>
       </div>
@@ -84,7 +99,7 @@ const factoryReset = (): void => {
 
     <nav class="mouse-tabs" aria-label="Mouse configuration modules">
       <button
-        v-for="module in modules"
+        v-for="module in visibleModules"
         :key="module.id"
         type="button"
         :class="{ 'is-active': activeModule === module.id }"
@@ -112,19 +127,19 @@ const factoryReset = (): void => {
         @update="updateSettings"
       />
       <MouseMacrosPanel
-        v-else-if="activeModule === 'macros'"
+        v-else-if="activeModule === 'macros' && capabilities.macros.maxCount > 0"
         :capabilities="capabilities"
         :macros="configuration.macros"
         @update="updateMacros"
       />
       <MouseLightingPanel
-        v-else-if="activeModule === 'lighting'"
+        v-else-if="activeModule === 'lighting' && capabilities.rgbZoneCount > 0"
         :capabilities="capabilities"
         :lighting="activeProfile.settings.lighting"
         @update="updateSettings({ ...activeProfile.settings, lighting: $event })"
       />
       <MouseProfilesPanel
-        v-else-if="activeModule === 'profiles'"
+        v-else-if="activeModule === 'profiles' && capabilities.profileManagement !== false"
         :capabilities="capabilities"
         :configuration="configuration"
         @update="emit('update', $event)"
@@ -133,6 +148,8 @@ const factoryReset = (): void => {
         v-else
         :device="device"
         :capabilities="capabilities"
+        :power="configuration.power"
+        @power="emit('update', { ...cloneMouseConfiguration(configuration), power: $event })"
         @factory-reset="factoryReset"
       />
     </div>
@@ -142,15 +159,46 @@ const factoryReset = (): void => {
         <span :class="{ 'is-dirty': dirty }"></span>
         <p>
           <strong>{{
-            dirty ? 'LOCAL CHANGES NOT STORED' : 'DEVICE CONFIGURATION IS CURRENT'
+            conflicted
+              ? 'LOCAL DRAFT NEEDS REVIEW'
+              : dirty
+                ? 'CHANGES NOT SAVED TO FLASH'
+                : 'DEVICE CONFIGURATION IS CURRENT'
           }}</strong>
           <small>{{
-            dirty
-              ? 'Temporary settings are active until disconnect.'
-              : 'Profile data matches onboard memory.'
+            conflicted
+              ? 'Reload device settings, or Save to apply this local draft.'
+              : dirty
+                ? 'Preview changes are active in RAM. Save to keep them after a device restart.'
+                : 'Profile data matches onboard memory.'
           }}</small>
         </p>
       </div>
+      <button class="reload-device" type="button" :disabled="saving" @click="emit('reload')">
+        RELOAD DEVICE
+      </button>
+      <label class="write-mode"
+        >WRITE BEHAVIOR
+        <select
+          aria-label="Write behavior"
+          :value="writeMode"
+          @change="
+            emit('writeMode', ($event.target as HTMLSelectElement).value as ConfigurationWriteMode)
+          "
+        >
+          <option value="immediate">Save immediately</option>
+          <option value="preview" :disabled="!previewSupported">Preview, then save</option>
+        </select>
+      </label>
+      <button
+        v-if="device.source === 'hid'"
+        class="disconnect-device"
+        type="button"
+        :disabled="saving"
+        @click="emit('disconnect')"
+      >
+        DISCONNECT
+      </button>
       <button type="button" :disabled="!dirty || saving" @click="emit('save')">
         <span>{{ saving ? 'SAVING TO DEVICE' : 'SAVE ALL TO DEVICE' }}</span>
         <span aria-hidden="true">↗</span>
@@ -245,7 +293,7 @@ const factoryReset = (): void => {
 
 .mouse-tabs {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
   border-bottom: 1px solid var(--gx-border);
   background: #090909;
 }
@@ -349,6 +397,25 @@ const factoryReset = (): void => {
   font-size: 0.56rem;
 }
 
+.write-mode {
+  display: grid;
+  gap: 5px;
+}
+.write-mode select {
+  padding: 10px;
+  border: 1px solid #555;
+  border-radius: 5px;
+  background: #111;
+  color: white;
+}
+.mouse-workspace__savebar .reload-device,
+.mouse-workspace__savebar .disconnect-device {
+  min-width: 0;
+  background: transparent;
+  color: var(--gx-text-muted);
+  border-color: #555;
+}
+
 .mouse-workspace__savebar button {
   display: flex;
   gap: 60px;
@@ -397,6 +464,25 @@ const factoryReset = (): void => {
   .mouse-workspace__savebar {
     align-items: stretch;
     flex-direction: column;
+  }
+
+  .write-mode {
+    display: grid;
+    gap: 5px;
+  }
+  .write-mode select {
+    padding: 10px;
+    border: 1px solid #555;
+    border-radius: 5px;
+    background: #111;
+    color: white;
+  }
+  .mouse-workspace__savebar .reload-device,
+  .mouse-workspace__savebar .disconnect-device {
+    min-width: 0;
+    background: transparent;
+    color: var(--gx-text-muted);
+    border-color: #555;
   }
 
   .mouse-workspace__savebar button {

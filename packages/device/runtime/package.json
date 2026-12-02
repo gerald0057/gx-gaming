@@ -18,7 +18,8 @@
     "typecheck": "tsc -b"
   },
   "dependencies": {
-    "@gx-gaming/device-contracts": "0.1.0"
+    "@gx-gaming/device-contracts": "0.1.0",
+    "@gx-gaming/configuration": "0.1.0"
   },
   "devDependencies": {
     "@gx-gaming/configuration": "0.1.0"

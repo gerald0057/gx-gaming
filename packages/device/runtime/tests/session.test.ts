@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { createConfigurationService } from '@gx-gaming/configuration';
-import { createDeviceManager, createDeviceSession } from '../src/index.js';
+import { createDeviceManager, createDeviceSession as createSession } from '../src/index.js';
 import type { DeviceDefinition } from '@gx-gaming/device-contracts';
+
+function createDeviceSession<T, C>(definition: DeviceDefinition<T, C>) {
+  return createSession(definition, { writeMode: 'preview' });
+}
 
 function deferred() {
   let resolve!: () => void;
@@ -134,7 +138,7 @@ describe('framework-independent device sessions', () => {
     await Promise.resolve();
     await session.disconnect();
     barrier.resolve();
-    await saving;
+    await expect(saving).rejects.toThrow(/canceled/);
     expect(session.getSnapshot()).toMatchObject({
       connectionState: 'disconnected',
       dirty: true,

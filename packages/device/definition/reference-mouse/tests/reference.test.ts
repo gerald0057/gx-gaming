@@ -7,7 +7,7 @@ describe('reference mouse definitions', () => {
     await definition.connect();
     const draft = await definition.configuration.read();
     draft.profiles[0]!.settings.reportRate = 500;
-    await definition.configuration.apply(draft);
+    await definition.configuration.apply(draft, { preview: true });
     expect((await definition.configuration.read()).profiles[0]!.settings.reportRate).toBe(500);
     await definition.disconnect();
     await definition.connect();
