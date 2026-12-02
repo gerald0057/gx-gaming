@@ -72,96 +72,103 @@
   <body>
     <main>
       <header>
-        <div class="eyebrow">GX-GAMING / ARCHITECTURE PROPOSAL / REV 03 / 2026-12-01</div>
-        <h1>双协议分层，功能独立，设备隔离</h1>
-        <p>通用 HID 之上并列两套协议：可替换的业务协议承载应用配置，稳定的维护协议承载 OTA、RF 测试等私有功能。功能模块与协议层分开，再由设备层组合成各设备的独立会话；UI 仅管理展示与交互。本页是更新后的架构提案，未调整产品实现。</p>
-        <div class="meta">对照基线：main · bd7fd33　｜　离线 HTML / 中文系统字体　｜　层号越低，抽象越基础</div>
+        <div class="eyebrow">GX-GAMING / PUBLIC DRIVER PROPOSAL / REV 08 / 2026-12-02</div>
+        <h1>配置协议从简，维护协议沿用</h1>
+        <p>保留六层结构。新配置协议使用固定 64B A5 帧（4B 头和 60B payload）及直接 GET/SET，目标和错误码由 payload 承载，通过帧内 flags.PREVIEW 控制立即写入或 RAM 预览，并支持能力裁剪；OTA/RF 沿用现有 FF/F0/F1 与 SDK 协议。网驱仅管理逻辑能力，下位机实现物理链路行为。</p>
+        <div class="meta">源码基线：codex/layered-web-driver · e922786　｜　离线 HTML / 中文系统字体　｜　A5 上位机已实现 · OTA/RF 适配待完成</div>
       </header>
 
       <figure>
         <div class="diagram-container">
-          <svg class="layers" width="1280" height="1120" viewBox="0 0 1280 1120" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="layered-architecture-proposal-title layered-architecture-proposal-desc">
-<title id="layered-architecture-proposal-title">GX-Gaming 网驱分层架构</title>
-<desc id="layered-architecture-proposal-desc">六个层级由上至下为界面、设备、功能、协议、HID 传输和平台；应用配置依赖可替换业务协议，OTA 与 RF 测试依赖稳定维护协议，每台设备拥有独立会话。</desc>
-<defs><marker id="formal-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0,8 3,0 6" fill="#4a5f76" /></marker></defs>
-<rect width="1280" height="1120" fill="#f8fafc" />
-<rect x="40" y="136" width="136" height="800" rx="4" fill="#edf1f6" />
-
-            <text class="formal-title" x="48" y="56">GX-Gaming 网驱分层架构</text>
-            <text class="formal-detail" x="48" y="88">可替换业务协议与稳定维护协议 · 功能独立 · 多设备隔离</text>
-            <text class="formal-path" x="1232" y="52" text-anchor="end">REV 03  /  2026-12-01</text>
-            <text class="formal-label" x="1232" y="88" text-anchor="end">依赖方向：由上至下</text>
-            <line x1="40" y1="112" x2="1232" y2="112" stroke="#8092a6" />
-            <text class="formal-level" x="60" y="168">L5</text>
-            <text class="formal-detail" x="60" y="196">界面层</text>
-            <text class="formal-label" x="60" y="212">PRESENTATION</text>
-            <text class="formal-level" x="60" y="288">L4</text>
-            <text class="formal-detail" x="60" y="316">设备层</text>
-            <text class="formal-label" x="60" y="332">DEVICE</text>
-            <text class="formal-level" x="60" y="432">L3</text>
-            <text class="formal-detail" x="60" y="460">功能层</text>
-            <text class="formal-label" x="60" y="476">FEATURES</text>
-            <text class="formal-level" x="60" y="600">L2</text>
-            <text class="formal-detail" x="60" y="628">协议层</text>
-            <text class="formal-label" x="60" y="644">PROTOCOLS</text>
-            <text class="formal-level" x="60" y="760">L1</text>
-            <text class="formal-detail" x="60" y="788">传输层</text>
-            <text class="formal-label" x="60" y="804">TRANSPORT</text>
-            <text class="formal-level" x="60" y="888">L0</text>
-            <text class="formal-detail" x="60" y="916">平台层</text>
-            <text class="formal-label" x="60" y="932">PLATFORM</text>
-            <rect class="formal-node" data-node-id="ui" x="208" y="136" width="1024" height="80" rx="4" fill="#ffffff" stroke="#8092a6" />
-            <text class="formal-name" x="232" y="168" data-owner="ui">交互界面与框架绑定</text>
-            <text class="formal-detail" x="232" y="196" data-owner="ui">设备中心 · 鼠标 / 键盘配置界面 · OTA / RF 工具 · Vue 绑定</text>
-            <rect x="208" y="224" width="1024" height="24" rx="2" fill="#e5edf6" stroke="#9eb0c6" />
-            <text class="formal-api" x="720" y="240" text-anchor="middle">DEVICE SERVICE API  ·  Snapshot / Configure / Upgrade / Test</text>
-            <rect class="formal-node" data-node-id="device" x="208" y="256" width="1024" height="112" rx="4" fill="#edf1f6" stroke="#8092a6" />
-            <text class="formal-name" x="232" y="288" data-owner="device">设备定义、型号模型与多设备会话</text>
-            <text class="formal-detail" x="232" y="316" data-owner="device">按型号装配协议与功能；每设备隔离配置、请求、维护作业，并协调运行 / 升级 / 测试模式</text>
-            <text class="formal-path" x="232" y="344" data-owner="device">packages/device/{contracts,model,definition,runtime}</text>
-            <g class="formal-link" marker-end="url(#formal-arrow)"><path data-from="config" data-to="business" d="M400 520V568" /><path data-from="ota" data-to="maintenance" d="M772 520V568" /><path data-from="rf" data-to="maintenance" d="M1084 520V568" /></g>
-            <rect class="formal-node" data-node-id="config" x="208" y="400" width="384" height="120" rx="4" fill="#ffffff" stroke="#8092a6" />
-            <text class="formal-name" x="232" y="432" data-owner="config">应用配置模块</text>
-            <text class="formal-detail" x="232" y="460" data-owner="config">DPI / 回报率 / 按键 / Profile</text>
-            <text class="formal-detail" x="232" y="488" data-owner="config">读取、编辑、临时应用与保存</text>
-            <text class="formal-path" x="232" y="508" data-owner="config">feature/config</text>
-            <rect class="formal-node" data-node-id="ota" x="632" y="400" width="280" height="120" rx="4" fill="#ffffff" stroke="#8092a6" />
-            <text class="formal-name" x="656" y="432" data-owner="ota">OTA 升级模块</text>
-            <text class="formal-detail" x="656" y="460" data-owner="ota">ENTER_OTA、分块与校验</text>
-            <text class="formal-detail" x="656" y="488" data-owner="ota">私有命令与升级流程</text>
-            <text class="formal-path" x="656" y="508" data-owner="ota">feature/maintenance/ota</text>
-            <rect class="formal-node" data-node-id="rf" x="936" y="400" width="296" height="120" rx="4" fill="#ffffff" stroke="#8092a6" />
-            <text class="formal-name" x="960" y="432" data-owner="rf">RF 测试等私有模块</text>
-            <text class="formal-detail" x="960" y="460" data-owner="rf">测试参数、启动 / 停止与统计</text>
-            <text class="formal-detail" x="960" y="488" data-owner="rf">独立命令与功能流程</text>
-            <text class="formal-path" x="960" y="508" data-owner="rf">feature/maintenance/rf-test</text>
-            <rect class="formal-node" data-node-id="business" x="208" y="568" width="384" height="112" rx="4" fill="#ffffff" stroke="#8092a6" stroke-dasharray="5,4" />
-            <text class="formal-name" x="232" y="600" data-owner="business">客制业务协议</text>
-            <text class="formal-label" x="568" y="600" data-owner="business" text-anchor="end">可替换</text>
-            <text class="formal-detail" x="232" y="628" data-owner="business">帧 / 编码 / 路由 / 请求响应</text>
-            <text class="formal-path" x="232" y="656" data-owner="business">protocol/business/{contracts,gx}</text>
-            <rect class="formal-node" data-node-id="maintenance" x="632" y="568" width="600" height="112" rx="4" fill="#e5edf6" stroke="#264c73" />
-            <text class="formal-name" x="656" y="600" data-owner="maintenance">私有维护协议</text>
-            <text class="formal-label" x="1208" y="600" data-owner="maintenance" text-anchor="end">稳定</text>
-            <text class="formal-detail" x="656" y="628" data-owner="maintenance">稳定公共帧、版本、路由与请求响应；承载私有功能消息</text>
-            <text class="formal-path" x="656" y="656" data-owner="maintenance">protocol/maintenance</text>
-            <rect x="208" y="692" width="1024" height="24" rx="2" fill="#e5edf6" stroke="#9eb0c6" />
-            <text class="formal-api" x="720" y="708" text-anchor="middle">REPORT CHANNEL API  ·  Input / Output / Feature Reports  ·  Events / Errors</text>
-            <rect class="formal-node" data-node-id="hid" x="208" y="728" width="1024" height="104" rx="4" fill="#264c73" stroke="#264c73" />
-            <text class="formal-name formal-inverse" x="232" y="760" data-owner="hid">通用 HID 传输与物理连接仲裁</text>
-            <text class="formal-detail formal-inverse" x="232" y="788" data-owner="hid">授权与枚举 · Report 收发 · 发送队列 · 断开清理 · 物理连接独占</text>
-            <text class="formal-path formal-inverse" x="232" y="812" data-owner="hid">packages/transport/hid  ·  ReportChannel / HidConnection / LinkArbiter</text>
-            <rect class="formal-node" data-node-id="platform" x="208" y="864" width="1024" height="72" rx="4" fill="#edf1f6" stroke="#8092a6" />
-            <text class="formal-name" x="232" y="896" data-owner="platform">浏览器 WebHID 与 USB Vendor HID</text>
-            <text class="formal-detail" x="232" y="924" data-owner="platform">标准 Mouse / Keyboard HID 由操作系统独立处理实时输入</text>
-            <line x1="40" y1="968" x2="1232" y2="968" stroke="#8092a6" />
-            <text class="formal-label" x="48" y="996">依赖规则：仅向下依赖；同层依赖显式声明、无环。只有 HID 实现持有浏览器原生句柄。</text>
-            <text class="formal-label" x="48" y="1020">实例隔离：每设备拥有独立协议客户端、配置草稿与维护作业；共享物理链路统一仲裁。</text>
-            <text class="formal-label" x="48" y="1044">命令归属：ENTER_OTA 属于 OTA 功能模块，经维护协议发送；维护协议不依赖功能实现。</text>
-            <text class="formal-label" x="48" y="1068">图例：虚线边框 = 可替换业务协议；窄条带 = 公共 API；连线 = 功能模块对协议的依赖。</text>
-            <text class="formal-path" x="48" y="1096">REV 03 · 架构提案（非已实现） · 2026-12-01</text>
-            <text class="formal-label" x="1232" y="1096" text-anchor="end">分层版式参考：Zephyr 官方架构图</text>
-            </svg>
+          <svg xmlns="http://www.w3.org/2000/svg" class="layers" width="1280" height="1120" viewBox="0 0 1280 1120" role="img" aria-labelledby="layered-architecture-proposal-title layered-architecture-proposal-desc">
+  <title id="layered-architecture-proposal-title">GX-Gaming 公版网驱分层架构</title>
+  <desc id="layered-architecture-proposal-desc">六层网驱保留完整配置和帧内写入控制，新业务采用固定帧与顺序 GET/SET，OTA 和 RF 沿用现有协议，HID 只负责传输及独占。</desc>
+  <defs>
+    <marker id="formal-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0,8 3,0 6" fill="#4a5f76" />
+    </marker>
+  </defs>
+  <rect width="1280" height="1120" fill="#f8fafc" />
+  <rect x="40" y="136" width="136" height="800" rx="4" fill="#edf1f6" />
+  <text class="formal-title" x="48" y="56">GX-Gaming 公版网驱分层架构</text>
+  <text class="formal-detail" x="48" y="88">帧内写入控制 · 能力发现 · OTA / RF 保留现有协议</text>
+  <text class="formal-path" x="1232" y="52" text-anchor="end">REV 08  /  2026-12-02</text>
+  <text class="formal-label" x="1232" y="88" text-anchor="end">依赖方向：由上至下</text>
+  <line x1="40" y1="112" x2="1232" y2="112" stroke="#8092a6" />
+  <text class="formal-level" x="60" y="168">L5</text>
+  <text class="formal-detail" x="60" y="196">界面层</text>
+  <text class="formal-label" x="60" y="212">PRESENTATION</text>
+  <text class="formal-level" x="60" y="288">L4</text>
+  <text class="formal-detail" x="60" y="316">设备层</text>
+  <text class="formal-label" x="60" y="332">DEVICE</text>
+  <text class="formal-level" x="60" y="432">L3</text>
+  <text class="formal-detail" x="60" y="460">功能层</text>
+  <text class="formal-label" x="60" y="476">FEATURES</text>
+  <text class="formal-level" x="60" y="600">L2</text>
+  <text class="formal-detail" x="60" y="628">协议层</text>
+  <text class="formal-label" x="60" y="644">PROTOCOLS</text>
+  <text class="formal-level" x="60" y="760">L1</text>
+  <text class="formal-detail" x="60" y="788">传输层</text>
+  <text class="formal-label" x="60" y="804">TRANSPORT</text>
+  <text class="formal-level" x="60" y="888">L0</text>
+  <text class="formal-detail" x="60" y="916">平台层</text>
+  <text class="formal-label" x="60" y="932">PLATFORM</text>
+  <rect class="formal-node" data-node-id="ui" x="208" y="136" width="1024" height="80" rx="4" fill="#ffffff" stroke="#8092a6" />
+  <text class="formal-name" x="232" y="168" data-owner="ui">交互界面与框架绑定</text>
+  <text class="formal-detail" x="232" y="196" data-owner="ui">设备中心 · 按能力展示配置 · 写入与预览 · OTA / RF 工具 · Vue 绑定</text>
+  <rect x="208" y="224" width="1024" height="24" rx="2" fill="#e5edf6" stroke="#9eb0c6" />
+  <text class="formal-api" x="720" y="240" text-anchor="middle">DEVICE SERVICE API  ·  Snapshot / Configure / Upgrade / Test</text>
+  <rect class="formal-node" data-node-id="device" x="208" y="256" width="1024" height="112" rx="4" fill="#edf1f6" stroke="#8092a6" />
+  <text class="formal-name" x="232" y="288" data-owner="device">设备定义、型号模型与多设备会话</text>
+  <text class="formal-detail" x="232" y="316" data-owner="device">按能力装配型号与功能；按 UID 隔离配置、编辑与作业；共享链路统一协调</text>
+  <text class="formal-path" x="232" y="344" data-owner="device">packages/device/{contracts,model,definition,runtime}</text>
+  <g class="formal-link" marker-end="url(#formal-arrow)">
+    <path data-from="config" data-to="business" d="M400 520V568" />
+    <path data-from="ota" data-to="maintenance" d="M772 520V568" />
+    <path data-from="rf" data-to="maintenance" d="M1084 520V568" />
+  </g>
+  <rect class="formal-node" data-node-id="config" x="208" y="400" width="384" height="120" rx="4" fill="#ffffff" stroke="#8092a6" />
+  <text class="formal-name" x="232" y="432" data-owner="config">应用配置模块</text>
+  <text class="formal-detail" x="232" y="460" data-owner="config">鼠标 / 键盘 / 宏 / 灯效 / Profile</text>
+  <text class="formal-detail" x="232" y="488" data-owner="config">立即写入 / RAM 预览 / 同步 Flash</text>
+  <text class="formal-path" x="232" y="508" data-owner="config">feature/config</text>
+  <rect class="formal-node" data-node-id="ota" x="632" y="400" width="280" height="120" rx="4" fill="#ffffff" stroke="#8092a6" />
+  <text class="formal-name" x="656" y="432" data-owner="ota">OTA 升级模块</text>
+  <text class="formal-detail" x="656" y="460" data-owner="ota">ENTER_OTA、分块与校验</text>
+  <text class="formal-detail" x="656" y="488" data-owner="ota">私有命令与升级流程</text>
+  <text class="formal-path" x="656" y="508" data-owner="ota">feature/maintenance/ota</text>
+  <rect class="formal-node" data-node-id="rf" x="936" y="400" width="296" height="120" rx="4" fill="#ffffff" stroke="#8092a6" />
+  <text class="formal-name" x="960" y="432" data-owner="rf">RF 测试等私有模块</text>
+  <text class="formal-detail" x="960" y="460" data-owner="rf">测试参数、启动 / 停止与统计</text>
+  <text class="formal-detail" x="960" y="488" data-owner="rf">独立命令与功能流程</text>
+  <text class="formal-path" x="960" y="508" data-owner="rf">feature/maintenance/rf-test</text>
+  <rect class="formal-node" data-node-id="business" x="208" y="568" width="384" height="112" rx="4" fill="#ffffff" stroke="#8092a6" stroke-dasharray="5,4" />
+  <text class="formal-name" x="232" y="600" data-owner="business">公版配置协议</text>
+  <text class="formal-label" x="568" y="600" data-owner="business" text-anchor="end">可替换</text>
+  <text class="formal-detail" x="232" y="628" data-owner="business">4B 头 / GET-SET / 60B 载荷</text>
+  <text class="formal-path" x="232" y="656" data-owner="business">protocol/business/{contracts,gx}</text>
+  <rect class="formal-node" data-node-id="maintenance" x="632" y="568" width="600" height="112" rx="4" fill="#e5edf6" stroke="#264c73" />
+  <text class="formal-name" x="656" y="600" data-owner="maintenance">现有 OTA / RF 维护协议</text>
+  <text class="formal-label" x="1208" y="600" data-owner="maintenance" text-anchor="end">稳定</text>
+  <text class="formal-detail" x="656" y="628" data-owner="maintenance">原 FF / F0 / F1 与 SDK 命令；保持格式和校验，不重新封装</text>
+  <text class="formal-path" x="656" y="656" data-owner="maintenance">protocol/maintenance/{contracts,legacy}</text>
+  <rect x="208" y="692" width="1024" height="24" rx="2" fill="#e5edf6" stroke="#9eb0c6" />
+  <text class="formal-api" x="720" y="708" text-anchor="middle">REPORT CHANNEL API  ·  Input / Output / Feature Reports  ·  Events / Errors</text>
+  <rect class="formal-node" data-node-id="hid" x="208" y="728" width="1024" height="104" rx="4" fill="#264c73" stroke="#264c73" />
+  <text class="formal-name formal-inverse" x="232" y="760" data-owner="hid">通用 HID 传输与物理连接仲裁</text>
+  <text class="formal-detail formal-inverse" x="232" y="788" data-owner="hid">授权与枚举 · Report 收发 · 发送队列 · 断开清理 · 物理连接独占</text>
+  <text class="formal-path formal-inverse" x="232" y="812" data-owner="hid">packages/transport/hid  ·  ReportChannel / WebHID / Exclusive Lease</text>
+  <rect class="formal-node" data-node-id="platform" x="208" y="864" width="1024" height="72" rx="4" fill="#edf1f6" stroke="#8092a6" />
+  <text class="formal-name" x="232" y="896" data-owner="platform">浏览器 WebHID 与 USB Vendor HID</text>
+  <text class="formal-detail" x="232" y="924" data-owner="platform">标准 Mouse / Keyboard HID 由操作系统独立处理实时输入</text>
+  <line x1="40" y1="968" x2="1232" y2="968" stroke="#8092a6" />
+  <text class="formal-label" x="48" y="996">依赖规则：仅向下依赖；同层依赖显式声明、无环。只有 HID 实现持有浏览器原生句柄。</text>
+  <text class="formal-label" x="48" y="1020">实例隔离：每设备独立能力、编辑与作业；同一物理链路共用事务队列及独占仲裁。</text>
+  <text class="formal-label" x="48" y="1044">命令归属：ENTER_OTA 属于 OTA 功能模块，经维护协议发送；维护协议不依赖功能实现。</text>
+  <text class="formal-label" x="48" y="1068">图例：虚线 = 可替换业务；窄条带 = 公开 API；连线 = 模块依赖。</text>
+  <text class="formal-path" x="48" y="1096">REV 08 · 简化配置 / 保留维护 · 2026-12-02</text>
+  <text class="formal-label" x="1232" y="1096" text-anchor="end">分层版式参考：Zephyr 官方架构图</text>
+</svg>
         </div>
         <figcaption>图 1：正式分层视图。横向 API 条带表示公共契约；功能模块对协议的绑定用连线明确，其余主要依赖由上下层关系表达。设备定义与运行时是独立模块，跨层生命周期与租约依赖在下表列出。</figcaption>
       </figure>
@@ -173,9 +180,9 @@
             <thead><tr><th>模块</th><th>允许依赖</th><th>公开能力与边界</th></tr></thead>
             <tbody>
               <tr><td>L1 · transport/hid</td><td>浏览器 WebHID；本模块的纯 TS 接口与工具</td><td>ReportChannel 的传输契约与浏览器实现分入口导出。连接、报告收发、错误与租约；不认识 DPI、Profile 或 OTA 命令。独占租约必须实际限制非持有者的发送。</td></tr>
-              <tr><td>L2 · protocol/business</td><td>contracts 依赖 L1 ReportChannel；GX 等实现依赖同层 contracts</td><td>可替换的业务传输契约与具体实现分目录、分公开入口：帧、编码、版本、路由、Seq/ACK、分片与超时。功能模块仅导入 contracts，不被迫依赖 GX 实现。</td></tr>
-              <tr><td>L2 · protocol/maintenance</td><td>L1 ReportChannel 契约</td><td>稳定的私有维护消息通道：公共帧、版本、功能域 / 命令路由、请求响应与错误。承载私有载荷，不包含镜像处理、升级流程或 RF 测试策略；不导入 OTA / RF 模块。</td></tr>
-              <tr><td>L3 · feature/config</td><td>L2 业务协议的公开契约</td><td>应用配置服务：DPI / 回报率、按键、Profile 等配置的读取、编辑、应用和保存。客制编码与领域映射通过适配器注入；不访问维护协议。</td></tr>
+              <tr><td>L2 · protocol/business</td><td>contracts 与 GX 实现依赖 L1 契约；实现依赖自身 contracts</td><td>可替换的业务传输契约与具体实现分目录、分公开入口。公版承载完整配置和能力发现所需消息；功能模块仅导入 contracts，业务客制化不改变维护协议。</td></tr>
+              <tr><td>L2 · protocol/maintenance</td><td>L1 契约与维护公开接口</td><td>原 OTA/RF 报文的独立适配，不改格式、校验与命令号，不包新 A5 头；功能流程仍在 OTA/RF 模块，不依赖业务配置。</td></tr>
+              <tr><td>L3 · feature/config</td><td>L2 业务协议的公开契约</td><td>完整配置、能力边界、帧内写入控制与 Flash 同步；分别确认应用与持久化。领域映射由设备模型注入，按逻辑回报率控制，不判断真 / 假 8K。</td></tr>
               <tr><td>L3 · feature/maintenance/ota</td><td>L2 维护协议的公开契约</td><td>OTA 私有命令、镜像检查、分块调度、校验、进度和恢复。ENTER_OTA 也属于本模块的命令，通过维护协议发送；不依赖业务协议或应用配置模块。</td></tr>
               <tr><td>L3 · feature/maintenance/rf-test</td><td>L2 维护协议的公开契约</td><td>RF 私有命令、测试流程、参数、统计、停止与退出。与 OTA 是独立功能包，不依赖 OTA。后续诊断功能按同样边界扩展。</td></tr>
               <tr><td>L4 · device/contracts</td><td>L3 功能接口；L1 的通道 / 连接抽象（按类型需要）</td><td>框架无关的 DeviceDefinition、泛型配置与会话快照契约；不依赖具体型号和协议实现。L3 功能需要的 DTO、端口与回调类型由 L3 自身定义，不反向导入本层。</td></tr>
@@ -187,7 +194,22 @@
         </div>
         <p style="margin-top:16px">每个包只从公开入口导入，依赖写入各自 package.json；跨包深层导入和循环依赖在 CI 中拒绝。纯类型导入也计入分层检查。独立打包与最小消费工程分别验证 HID、两套协议、各功能模块和设备运行时的可提取性。</p>
         <p>契约由提供能力的最低适用层持有：Report 在 L1；两套协议的通道与帧 DTO 在 L2；配置服务、OTA / RF 私有命令与流程接口在 L3；具体设备模型与会话快照在 L4。L3 通过自身声明的接口接收型号映射、校验和重连回调，不导入 L4 的型号类型。避免把领域类型或 Vue 状态反向带入底层。</p>
-        <p>两条依赖链固定为：<code>应用配置 → 业务协议 → HID</code>，以及 <code>OTA / RF 测试 / 私有诊断 → 维护协议 → HID</code>。两套协议互不导入，公共维护帧不随应用配置客制化而变化；各维护功能拥有独立命令空间，扩展新功能无需让维护协议包依赖该功能的实现。</p>
+        <p>两条依赖链固定为：<code>应用配置 → 业务协议 → HID</code>，以及 <code>OTA / RF 测试 / 私有诊断 → 维护协议 → HID</code>。新配置队列放在 business/gx，不新增 common 包；现有 OTA/RF 适配独立，不与新配置统一线格式。两条协议链路只共用 HID 契约和资源协调。</p>
+      </section>
+
+      <section>
+        <h2>配置写入控制</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>模式</th><th>修改与运行态</th><th>持久化与完成</th></tr></thead>
+            <tbody>
+              <tr><td>flags.PREVIEW=0（默认）</td><td>配置变更经校验后更新 RAM 并立即生效。</td><td>将当前 RAM 配置整体写入 Flash，完成后返回成功。</td></tr>
+              <tr><td>flags.PREVIEW=1</td><td>只更新 RAM 并立即生效，不写入 Flash。</td><td>后续使用 SYNC_FLASH 或 flags.PREVIEW=0 的配置变更保存当前配置。</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p style="margin-top:16px">写入方式由每条配置帧指定，默认立即写入；不设置独立预览会话或回滚命令。完整 Demo 默认开启配置、Profile、宏双向读写、灯效、Sensor / 电源和能力发现，OTA/RF 使用原协议；客制固件同步裁剪功能处理器和能力描述。REA 中的配置限制不限制公版；OTA/RF 的现有命令和格式按用户要求保留。</p>
+        <p>版本 / 身份 / 能力发现先于配置控制，回报率只使用设备声明的逻辑选项；真 8K、F8K、PHY 和空口策略由下位机实现，不形成网驱或 UI 分支。具体操作、状态和验收见 <a href="../superpowers/specs/2026-12-02-public-driver-protocol-design.md">公版协议与 Demo 设计</a>。</p>
       </section>
 
       <section>
@@ -228,11 +250,11 @@
               <text class="technical" x="628" y="432">HID handle / ordered reports / exclusive lease</text>
               <line x1="56" y1="480" x2="1064" y2="480" stroke="#bfc0c0" />
               <text class="legend" x="80" y="508">连线表示运行时持有关系；上图为独立连接示例，A / B 为示意实例。</text>
-              <text class="legend" x="80" y="536">共用接收器时连接可以合并，仲裁覆盖共享物理资源；设备会话、草稿和升级目标仍分别维护。</text>
+              <text class="legend" x="80" y="536">共用接收器时共用物理链路事务队列与仲裁；设备会话、草稿及升级目标仍分别维护。</text>
             </svg>
           </div>
         </figure>
-        <p style="margin-top:18px">每台设备拥有独立的业务协议客户端、维护协议客户端、配置控制器与维护功能实例。同一设备的 OTA、RF 测试可共用该设备的维护协议客户端，但流程状态独立、操作受会话模式仲裁。相同型号共享实现代码，不共享请求、草稿或作业状态。</p>
+        <p style="margin-top:18px">每台设备拥有独立目标视图、配置控制器与维护作业。同一物理链路的协议客户端必须共用完整事务队列，而非仅串行发送 Report；配置草稿、目标结果和作业仍独立。相同型号共享实现代码，不共享可变设备状态。</p>
         <p>设备 UID、浏览器连接句柄和维护目标是三个不同概念。配置使用稳定设备 UID；HIDDevice 仅在传输层私有持有；设备定义声明 app / bootloader 身份、无线接收器转发和目标寻址。接收器和无线鼠标不得只按 VID/PID 或产品名合并。</p>
       </section>
 
@@ -240,33 +262,31 @@
         <h2>业务与维护链路如何协同</h2>
         <div class="notice">协议层并列，功能层分别依赖对应协议。路由空间在固件与网页两端保持隔离；配置、OTA、RF 测试能否同时执行，由设备模式和共享物理资源决定。</div>
         <ol class="steps" style="margin-top:18px">
-          <li><strong>维护通道独立：</strong>优先保留独立 Vendor HID 报告通道，明确 Interface、ReportType 与 ReportID 的所有权。若必须复用报告，则保留稳定协议标识并统一分派；维护协议内部再按功能域与命令路由。业务协议客制化不得占用维护通道或覆盖 OTA / RF 命令空间。</li>
-          <li><strong>升级前收敛配置：</strong>设备会话暂停新的配置请求，处理未完成写入与编辑事务，确认 RF 测试已退出，再获取共享物理链路的独占租约。草稿可保留，不自动承诺已写入设备。</li>
-          <li><strong>通过维护协议进入 OTA：</strong>OTA 模块编码 ENTER_OTA 私有命令并交给维护协议发送；维护协议处理公共帧、路由与请求响应，OTA 模块判断进入结果。应用配置模块和业务协议不参与此链路。</li>
+          <li><strong>维护通道独立：</strong>沿用现有 Vendor HID 与维护格式，A5 配置和 FF/F0/F1 维护入口分别处理，不重新分配 ReportID。配置客制化不得覆盖原维护入口。</li>
+          <li><strong>升级前收敛配置：</strong>设备会话暂停新的配置请求，处理未完成配置请求，确认 RF 测试已退出，再获取共享物理链路的独占租约。草稿可保留，不自动承诺已写入设备。</li>
+          <li><strong>通过维护协议进入 OTA：</strong>OTA 模块发送原 FF60 或产品已有进入命令，维护适配保持原格式和校验，OTA 模块按原状态判断结果；不经新配置 SET 或新公共包络。</li>
           <li><strong>明确切换结果：</strong>关闭旧通道、清理旧请求并提升连接代次；按预期身份连接 Bootloader。设备级升级所有权跨重枚举保留，新通道重新绑定到同一作业并获得对应资源租约，避免新句柄绕过仲裁。若进入命令发送后断开，按探测与身份匹配确认结果，不能盲目重发有副作用的命令。</li>
           <li><strong>升级与校验：</strong>OTA 模块经维护协议独占传输，处理镜像兼容性、分块调度、设备返回结果和最终版本。镜像真实性与写入完整性也由固件检查；续传、回滚和掉电恢复仅在设备能力支持时启用。</li>
           <li><strong>恢复或停留在可恢复状态：</strong>成功后重连运行态并重新读取身份、能力和配置；失败则进入明确错误状态。只有确认运行态已恢复，才解除配置侧的暂停。其他独立物理链路上的设备继续工作。</li>
         </ol>
         <p>RF 测试模块同样通过维护协议发送私有命令，独立管理测试参数、启动 / 停止、统计和退出。默认同一设备的升级与 RF 测试互斥，配置仅在正常模式执行；同一接收器涉及多个目标时，资源仲裁覆盖受影响的共享链路和硬件。测试结束或失败时需确认退出测试模式，才能恢复正常配置。</p>
         <p>浏览器对新枚举身份可能需要新的用户授权，等待重授权应是显式状态；不能把浏览器自动授予 Bootloader 权限当作前提。多个候选设备无法确定关联时，应要求选择，避免按相同 VID/PID 自动命中。</p>
-        <p>HID 层保证可观测、有界的传输行为：顺序、生命周期、错误与资源仲裁。两套协议分别完成请求关联、公共响应和帧校验；配置是否应用、镜像是否写入、RF 测试是否启动，由对应 L3 功能模块解释设备结果并确认。底层不自动重试有副作用的报文。</p>
+        <p>HID 层保证可观测、有界的传输行为：顺序、生命周期、错误与资源仲裁。两套协议分别完成请求关联、响应解析和字段校验；配置是否应用、镜像是否写入、RF 测试是否启动，由对应 L3 功能模块解释设备结果并确认。底层不自动重试有副作用的报文。</p>
         <p>超时或取消只表示调用方停止等待，不证明设备未执行已提交的写入；结果不明时由上层协议查询状态或读回确认。客户端、序号与等待请求按连接代次隔离，旧连接的迟到响应不能完成新连接上的请求。</p>
       </section>
 
       <section>
-        <h2>对当前代码的调整</h2>
+        <h2>基于已完成重构的下一步</h2>
         <div class="table-wrap">
           <table>
             <thead><tr><th>当前位置</th><th>调整方向</th><th>原因</th></tr></thead>
             <tbody>
-              <tr><td><code>web/src/transport/device-transport.ts</code></td><td>现有配置级 API 上移为 L3 的鼠标配置服务；另建 L1 ReportChannel 与 WebHID 实现。</td><td>connect() 返回鼠标快照，apply / commit 直接处理 MouseConfiguration，无法作为通用 HID 层。</td></tr>
-              <tr><td><code>web/src/device/device-registry.ts</code></td><td>拆为框架无关的 L4 DeviceManager / DeviceSession，以及 web 内的 Vue 绑定。会话组合业务 / 维护协议客户端与独立功能实例，并协调操作模式。</td><td>当前 ref / computed、固定设备数组和鼠标配置类型混在一起，且缺少维护功能生命周期。</td></tr>
-              <tr><td><code>web/src/device/models.ts</code><br /><code>mouse-configuration.ts</code></td><td>通用设备契约与具体型号模型进入 L4；L3 功能接口和所需配置 DTO 由功能模块自身提供。具体型号的默认值、校验、领域映射由 L4 适配器注入，DeviceSnapshot / Session 使用泛型。</td><td>目前快照固定为鼠标；提取功能包时还需避免类型反向依赖具体型号层。</td></tr>
-              <tr><td><code>web/src/protocol/types.ts</code></td><td>拆为 L2 的业务协议与维护协议公共帧 / 通道定义；配置命令、OTA 私有命令、RF 私有命令归各自 L3 功能模块。</td><td>当前单一命令域枚举混有 Mouse / Macro / Maintenance，无法体现两条协议链路和功能模块边界。</td></tr>
-              <tr><td><code>web/src/transport/mock-transport.ts</code></td><td>现有实现迁为 Mock 配置服务；增加 ReportChannel 边界模拟器，覆盖业务与维护协议，复用真实配置 / OTA / RF 功能模块。</td><td>当前 Mock 跳过所有字节协议，apply 与 commit 修改同一份内存，无法验证两套协议及功能工作流。</td></tr>
-              <tr><td><code>web/src/app/App.vue</code></td><td>改为应用装配入口与展示层：注入设备定义，订阅会话快照；逐步移出发现、会话和保存业务。</td><td>当前直接创建两台 Mock 设备，配对按钮只弹提示。</td></tr>
-              <tr><td><code>web/src/features/mouse/*</code></td><td>保留面板拆分；统一调用设备控制器；组件内的领域校验下移至模型。</td><td>让不同 UI 使用相同校验与保存规则。默认、重置、JSON 导入都必须走同一校验入口。</td></tr>
-              <tr><td>尚无维护功能实现</td><td>新增 L2 维护协议边界，以及其上的 L3 OTA、RF 测试等独立功能边界，由 DeviceDefinition 组合；ENTER_OTA 经维护协议传输。</td><td>固定公共维护协议，使应用配置客制化不影响升级、测试与后续私有功能。</td></tr>
+              <tr><td><code>transport/hid</code></td><td>复用现有 ReportChannel、WebHID 和独占租约。</td><td>业务事务及配置结果继续由上层处理，不向通用 HID 加入私有命令。</td></tr>
+              <tr><td><code>protocol/business</code><br /><code>protocol/maintenance</code></td><td>配置采用简化 A5 GET/SET；维护保留现有 OTA/RF 适配。</td><td>业务可替换；原维护报文不改写，不相互依赖。</td></tr>
+              <tr><td><code>feature/config</code></td><td>通过帧头 flags.PREVIEW 控制立即写入或预览，通过 SYNC_FLASH 保存当前配置。</td><td>应用与持久化结果分别反映设备实际响应。</td></tr>
+              <tr><td><code>device/model</code><br /><code>device/runtime</code></td><td>按发现能力映射完整型号，管理 UID、逻辑目标、配置结果与维护所有权。</td><td>保持每设备状态独立；逻辑回报率不暴露下位机实现分支。</td></tr>
+              <tr><td><code>feature/maintenance</code></td><td>封装原 OTA / RF 协议与流程，不新增线协议命令。</td><td>ENTER_OTA 属于 OTA，经维护协议；升级和测试有结束、取消及恢复闭环。</td></tr>
+              <tr><td><code>web/src</code></td><td>在现有绑定上加入能力驱动功能、写入控制和准确的保存 / 维护状态。</td><td>不把接收 ACK、RAM 读回或模拟数据当作真实落盘和硬件结果。</td></tr>
             </tbody>
           </table>
         </div>
@@ -281,9 +301,11 @@
 │   ├── business/
 │   │   ├── contracts/             # L2：可替换业务协议的公开契约
 │   │   └── gx/                    # L2：首个业务协议实现
-│   └── maintenance/               # L2：稳定私有维护消息通道
+│   └── maintenance/
+│       ├── contracts/             # L2：稳定维护消息契约
+│       └── legacy/                # L2：原 OTA/RF 协议适配
 ├── feature/
-│   ├── config/                    # L3：应用配置命令与流程
+│   ├── config/                    # L3：完整配置、帧内写入控制与结果
 │   └── maintenance/
 │       ├── ota/                   # L3：ENTER_OTA 与升级流程
 │       └── rf-test/               # L3：RF 测试命令与流程
@@ -307,11 +329,11 @@ web/
     │       └── rf-test/           # L5：测试 UI
     └── components/                # L5：通用展示组件</div>
         <p style="margin-top:16px">transport、protocol、feature、device 是分组目录，不合并为一个巨型包；可独立提取的叶子模块分别拥有 package.json、src 和公开导出入口。业务协议 contracts 与具体实现分离，替换 GX 实现不引入其他客户代码。目录层级不赋予额外的运行时依赖。</p>
-        <p>以上是迁移建议，尚未创建源码包。OTA、RF 测试和后续诊断可按设备能力独立装配；维护协议独立版本化。新增型号时增加 model / definition 下的相应目录，每个设备仍创建独立协议与功能实例。</p>
+        <p>基础 SDK 拆包已在 e922786 完成；A5 codec、帧内写入控制、型号适配和协议模拟器已实现，原维护适配待完成。OTA、RF 和后续诊断按能力独立装配，维护协议独立版本化。新增型号扩展 model / definition，每个设备保持独立状态。</p>
       </section>
 
       <footer>
-        本提案没有选定实际 VID/PID、ReportID、维护功能域 / 命令值、Flash 布局、RF 测试参数或掉电恢复策略；这些需要对照目标固件确认。运行态与 Bootloader 的维护通道约定、目标寻址及版本兼容也需要固件配合。现有产品源码与既有架构文档均未改写。
+        新配置协议从简，保留完整功能与帧内写入控制；OTA/RF 按现有协议，不重新设计。具体 A5 字段为 draft.5，产品容量和外部 SDK 按实际定义；A5 上位机已实现；固件与维护适配待完成。
       </footer>
     </main>
   </body>

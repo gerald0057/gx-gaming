@@ -4,21 +4,23 @@
 
 ## 当前状态
 
-- 已提取通用 HID 通道、WebHID 平台适配、配置服务、鼠标模型、参考设备定义与设备会话运行时。
-- 页面通过 Vue 绑定订阅可序列化快照；应用入口选择设备定义并持有会话生命周期。
-- 当前 UI 使用两台虚拟参考鼠标。参考设备区分临时配置和持久配置，断开后丢弃临时应用。
-- 业务协议、维护协议及 OTA/RF 包的公共接口已经分离；真实固件帧、命令与维护流程尚未确认，未提供真机 codec。
-- 通用 WebHID 可编程使用，但当前页面不使用虚拟 VID/PID 去匹配或操作真实硬件。
+- 已实现固定64B的A5上位机协议、全部分组命令编解码、按物理链路排队、设备发现和payload目标路由。
+- 鼠标页面支持默认立即写入、RAM预览、同步Flash、Profile、宏、灯效、Sensor和电源超时；以Flash读回确认保存。
+- 首页默认连接真实设备；点击“TRY DEMO”或访问 `?demo=1` 可加载两台经过同一HID协议链路的模拟鼠标。
+- 配对设置可修改VID/PID、usagePage/usage和五个按键的control编号，并保存到当前浏览器。默认值来自gx83xx_sdk的mouse_demo及板级定义。
+- 设备重连保留未保存草稿；目标列表变化会关闭旧路由，重新核对UID。外部配置变化与本地草稿冲突时，需要明确保存或重新读取。
+- OTA/RF保留原协议，当前仍为独立接口，页面尚未启用。真实设备需实现已确认的A5协议，本轮未修改或烧录固件。
+- 已完成A700:1000接收器的只读版本握手、身份读取和目标枚举。鼠标配置尚未进行真实硬件验证；当前页面只创建鼠标会话，仅连接dongle时仍会提示没有可用鼠标目标。
 
 ## 分层
 
 | 层级 | 源码 | 职责 |
 |---|---|---|
 | L5 | `web/src/app`、`bindings/vue`、`features` | 装配、展示和 Vue 绑定 |
-| L4 | `packages/device/{contracts,model,definition,runtime}` | 身份、型号校验、多设备会话与模式 |
+| L4 | `packages/device/{contracts,model,definition,runtime}` | 身份、型号校验、多设备会话与模式；`definition/gx-mouse`适配协议设备 |
 | L3 | `packages/feature/config` | 框架无关配置服务 |
 | L3 | `packages/feature/maintenance/{ota,rf-test}` | 独立维护功能接口，等待固件约定 |
-| L2 | `packages/protocol/business/contracts` | 可替换业务配置端口 |
+| L2 | `packages/protocol/business/{contracts,gx}` | 可替换配置端口与A5协议实现 |
 | L2 | `packages/protocol/maintenance` | 独立私有维护请求端口 |
 | L1 | `packages/transport/hid` | Report 通道、独占租约、超时和 WebHID |
 
@@ -48,7 +50,7 @@ npm run test:e2e
 
 `test:unit` 包含 Node 环境 SDK 测试和 Vue 组件测试。`verify:packages` 将 SDK 包打包到临时目录，在仓库外离线安装，并用仅 ES2022 的 TypeScript 配置及 Node 验证读取/编辑/保存流程，不安装 Vue。
 
-生产产物为 `web/dist/`，可静态部署。GitLab/GitHub 流水线使用根目录锁文件；本轮未执行远端发布。
+生产产物为 `web/dist/`，可静态部署。GitLab/GitHub 流水线使用根目录锁文件；本轮未执行远端发布。滑块在完成一次操作后提交，避免拖动过程反复写Flash。
 
 ## 模块使用
 
@@ -56,4 +58,4 @@ npm run test:e2e
 
 `npm run check:boundaries` 检查生产源码中的静态/动态/类型导入、声明依赖、公开入口、向上依赖和依赖环。新增或移动包时同步更新根 workspaces、TypeScript references 和包的 `gxLayer`。
 
-[Web 说明](web/README.md) · [HID/协议边界](docs/architecture/usb-protocol.md) · [开发环境](docs/development/environment.md)
+[Web 说明](web/README.md) · [HID Protocol v1](docs/protocol/hid-protocol-v1.md) · [HID/协议边界](docs/architecture/usb-protocol.md) · [公版协议方案](docs/superpowers/specs/2026-12-02-public-driver-protocol-design.md) · [开发环境](docs/development/environment.md)

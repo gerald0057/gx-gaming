@@ -4,6 +4,10 @@
 
 下层可独立打包、脱离 Vue 消费。依赖向下；同层依赖必须显式声明且无环。软件端口不代表已冻结的固件帧格式。
 
+2026-12-02 方案已简化为[公版配置与现有维护协议](../superpowers/specs/2026-12-02-public-driver-protocol-design.md)：配置全功能且可裁剪，通过 flags.PREVIEW 控制立即写入或 RAM 预览，SYNC_FLASH 同步落盘；能力发现只提供逻辑控制。OTA/RF 沿用现有 FF/F0/F1／SDK 线协议，不重新设计。
+
+详细字段见 [GX HID Protocol v1 简化版](../protocol/hid-protocol-v1.md)，当前为 V1.0-draft.5。A5 固定业务帧与顺序队列直接放在 business/gx，不引入 protocol/common、TLV Schema 或通用 RPC。
+
 ## 当前源码
 
 ```text
@@ -11,6 +15,7 @@ packages/
 ├── transport/hid/                       # L1：ReportChannel；./webhid 为浏览器入口
 ├── protocol/
 │   ├── business/contracts/              # L2：可替换配置端口
+│   ├── business/gx/                     # L2：A5帧、命令编解码与共享请求队列
 │   └── maintenance/                     # L2：独立私有维护端口
 ├── feature/
 │   ├── config/                          # L3：校验、复制与配置操作
@@ -20,7 +25,8 @@ packages/
 └── device/
     ├── contracts/                       # L4：身份、定义、泛型快照
     ├── model/mouse/                     # L4：鼠标类型、默认值与统一校验
-    ├── definition/reference-mouse/      # L4：虚拟设备和配置端口实现
+    ├── definition/reference-mouse/      # L4：纯配置端口测试夹具
+    ├── definition/gx-mouse/             # L4：真实鼠标适配与可选HID模拟器
     └── runtime/                         # L4：会话、管理器与模式
 web/src/
 ├── app/                                 # L5：装配与路由
@@ -29,7 +35,7 @@ web/src/
 └── components/                          # L5：通用 UI
 ```
 
-目标分层图见 [SVG](layered-architecture-proposal.svg)。未来具体业务 codec 放在 business 下的独立实现目录；不为尚未确定的协议建立虚假实现。
+目标分层图见 [SVG](layered-architecture-proposal.svg)。具体A5业务codec已位于 business/gx；HID模拟器和真实WebHID复用相同协议客户端。
 
 ## 状态与隔离
 
@@ -41,13 +47,24 @@ web/src/
 
 ## 当前实现与待确认项
 
-- 已实现：通用 HID、WebHID 适配器、配置服务、鼠标模型、虚拟参考设备、设备运行时、Vue 绑定与依赖检查。
+- 已实现：通用HID、WebHID、A5协议、能力发现、鼠标设备定义、HID模拟器、配置读写与Flash验证、多设备会话和Vue绑定。
 - 已定义接口：业务配置端口、维护请求端口、OTA 与 RF 服务。
-- 尚未实现：目标固件的业务/维护 codec、真实身份握手、OTA 私有命令、RF 私有命令及实际维护界面。
-- 待确认：沿用已有固件协议，或为网驱制定新协议；随后确认 ReportID、帧字段、命令空间、版本兼容、镜像验证和 Bootloader 关联。
+- 已确定方向：简化的新配置协议和帧内写入控制；不复刻 REA 配置限制，OTA/RF 按原协议保留。
+- 尚未实现：现有OTA/RF适配和维护界面；键盘命令已有codec，键盘型号与页面待开发。鼠标配置尚未进行真实硬件验证，A5固件处理实现不在本仓库中。
+- 待冻结：A5 配置字段与产品容量；维护的镜像、Boot 和 RF 细节按现有 SDK，不重新分配命令或 ReportID。
 
 ## 工程验证
 
 根 workspace 管理版本与构建。包通过公开 exports 消费，TypeScript references 按直接依赖构建；生产源码不使用跨包相对导入。包依赖、上下层关系和依赖环由 `tools/check-boundaries.mjs` 检查。
 
 `tools/verify-packages.mjs` 在临时目录消费打包后的 SDK，验证核心声明不需要 DOM/Vue，并执行一次配置闭环。
+
+2026-12-03 已完成接收器只读通信验证：A700:1000、usagePage 00FF、usage 0001、64B Input/Output、无ReportID。浏览器完成版本握手和设备发现；通过Vendor HID复核GET_PROTOCOL_VERSION、GET_INFO、LIST_TARGETS，均返回error_code=00，command与seq匹配。协议为1.0，固件为1.0.0，设备类型为接收器，feature_mask为0x00030000。
+
+该次目标列表仅返回接收器自身（target=0、kind=3、online=1），没有在线鼠标；当前鼠标入口因此提示“No supported mouse target was found”，不能据此判定dongle握手失败。本次未验证鼠标配置，也未执行配置写入、OTA或RF操作。
+
+## 设备侧变化与断开
+
+会话默认立即写入，可切换预览。编辑携带本地基线，发送前检查设备RAM，冲突不覆盖设备；接收配置通知后读取状态，保留并标记有冲突的本地草稿。重新配对按UID恢复草稿，重新验证Flash，恢复草稿不执行写入。
+
+TARGETS_CHANGED使共享链路的旧路由、等待请求和排队请求全部失效。普通单设备断开则取消该目标的配置批次和未开始请求，保留兄弟设备的连接；失败宏上传检查偏移并尝试释放上传缓冲。已提交到设备的请求不能撤回，结果按设备响应和后续读回确定。

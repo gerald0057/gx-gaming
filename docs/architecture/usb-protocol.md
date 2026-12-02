@@ -1,36 +1,14 @@
-# HID 与私有协议边界
+# HID 与协议边界
 
-## 已实现的通用传输
+配置线格式见 [GX HID 配置协议](../protocol/hid-protocol-v1.md) 和[报文示例](../protocol/hid-protocol-v1-vectors.json)。文档版本 V1.0-draft.5，只定义帧、错误码、字段和分组命令。
 
-`@gx-gaming/hid` 导出 ReportChannel 和平台后端契约；`@gx-gaming/hid/webhid` 导出浏览器适配器。
+- 沿用现有64B、无ReportID的Vendor HID，不增加CRC。
+- 新A5配置帧为4B头和60B payload：magic、command、seq、flags各1B。
+- GET_PROTOCOL_VERSION读取协议主／次版本；payload按命令字段及内部数量／长度字段解析，尾部填0。
+- flags的bit0／1／2分别为REQ／RESP／NOTIFY，必须且只能设置一个；bit3为PREVIEW。
+- PREVIEW=0默认应用并写入Flash，1只更新RAM。SYNC_FLASH保存目标当前RAM配置。
+- 配置请求和通知的payload首字节为target，响应首字节为error_code；其余为命令数据。
+- 同一物理链路顺序处理请求，按连接、command、seq匹配响应。seq为独立1B序号。
+- OTA／RF保留原FF／F0／F1及SDK格式、目标选择和校验，不包A5头。
 
-- Report 包含类型、ReportID 和 Uint8Array；发送时 ReportID 独立传给浏览器，不重复添加前缀。
-- Input 的 DataView 按 byteOffset/byteLength 复制，防止暴露原生缓冲区。
-- readFeature 返回平台提供的完整 Feature Report 字节，不擅自删除 ReportID 前缀。具体 codec 按协议解释。
-- 写入与 Feature 读取有序执行；超时关闭通道，结果可能未知，不自动重发。
-- 独占租约先收敛已接受的 I/O，阻止普通发送及观察者接收；释放后旧租约不能继续使用或关闭后续所有者的通道。
-- 浏览器句柄只由适配器私有持有。公开描述符使用临时主机 ID，不能替代设备稳定 UID。
-
-当前没有在真实硬件上验证。适配器测试仅替换浏览器 API 边界。
-
-## 两条协议链路
-
-```text
-应用配置服务 → 业务协议实现 → ReportChannel
-OTA / RF 私有功能 → 维护协议实现 → ReportChannel
-```
-
-业务端口提供泛型配置的 read/apply/commit，供可替换的客制实现适配；这些软件方法并未冻结 USB 命令值。
-
-维护端口提供 domain/command/payload 的逻辑请求。字段字节宽度、字节序、响应格式和实际编码尚未确定。维护协议不导入 OTA/RF 功能；ENTER_OTA 由 OTA 功能定义并通过维护协议传输。
-
-## 实现真实 codec 前必须确认
-
-1. 采用已有固件协议还是全新协议；提供对应源码/规范或明确设计权限。
-2. 两套协议的 Interface/Usage/ReportID、Report 类型与长度限制。
-3. 帧格式、请求关联、响应码、版本协商、分片和完整性校验。
-4. 应用态与 Bootloader 的身份关系、重新授权与重连策略。
-5. OTA 镜像格式、真实性验证、存储上限和失败恢复。
-6. RF 测试参数、统计格式、退出方式及与常规无线链路的资源冲突。
-
-未确认上述内容时不以模拟设备数据或软件端口接口充当量产协议。
+HID包负责Report收发、复制、生命周期及独占。business/gx已实现A5帧、全部配置命令codec、共享请求队列、错误处理和通知；gx-mouse负责型号映射与Flash读回。应用提供可配置的WebHID入口和经过同一路径的模拟器。本轮未修改SDK或固件，原维护适配仍待实现。
