@@ -35,6 +35,26 @@ class NativeDevice extends EventTarget {
 }
 
 describe('WebHID platform adapter', () => {
+  it('reports device changes without exposing native events and stops after unsubscribe', () => {
+    const device = new NativeDevice();
+    const api = Object.assign(new EventTarget(), {
+      requestDevice: async () => [device],
+      getDevices: async () => [device],
+    });
+    const host = createWebHidHost(api);
+    const listener = vi.fn();
+    const unsubscribe = host.onDevicesChanged(listener);
+    api.dispatchEvent(Object.assign(new Event('connect'), { device }));
+    api.dispatchEvent(Object.assign(new Event('disconnect'), { device }));
+    expect(listener.mock.calls).toEqual([[], []]);
+    unsubscribe();
+    api.dispatchEvent(Object.assign(new Event('connect'), { device }));
+    api.dispatchEvent(Object.assign(new Event('disconnect'), { device }));
+    expect(listener).toHaveBeenCalledTimes(2);
+    expect(device.opened).toBe(false);
+    expect(device.writes).toEqual([]);
+  });
+
   it('exposes opaque descriptors and sends only payload bytes to the native API', async () => {
     const device = new NativeDevice();
     const api = Object.assign(new EventTarget(), {

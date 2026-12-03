@@ -185,6 +185,15 @@ export function createWebHidHost(suppliedApi?: BrowserHidApi) {
   };
   return {
     supported: Boolean(api),
+    onDevicesChanged(listener: () => void) {
+      const notify = () => listener();
+      api?.addEventListener('connect', notify);
+      api?.addEventListener('disconnect', notify);
+      return () => {
+        api?.removeEventListener('connect', notify);
+        api?.removeEventListener('disconnect', notify);
+      };
+    },
     async requestDevices(filters: readonly HidDeviceFilter[]) {
       if (filters.length === 0 || filters.some((filter) => Object.keys(filter).length === 0))
         throw new Error('Explicit HID device filters are required');

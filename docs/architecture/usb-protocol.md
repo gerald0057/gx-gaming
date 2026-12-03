@@ -12,3 +12,5 @@
 - OTA／RF保留原FF／F0／F1及SDK格式、目标选择和校验，不包A5头。
 
 HID包负责Report收发、复制、生命周期及独占。business/gx已实现A5帧、全部配置命令codec、共享请求队列、错误处理和通知；gx-mouse负责型号映射与Flash读回。应用提供可配置的WebHID入口和经过同一路径的模拟器。本轮未修改SDK或固件，原维护适配仍待实现。
+
+WebHID入口通过 `onDevicesChanged(listener)` 通知设备列表变化，并返回取消订阅函数。原生connect／disconnect事件及HIDDevice不向上传递；应用收到通知后重新枚举已授权设备。
