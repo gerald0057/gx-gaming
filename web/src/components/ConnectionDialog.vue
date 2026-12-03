@@ -15,7 +15,8 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   close: [];
-  connect: [settings: ConnectionSettings];
+  demo: [];
+  connect: [settings: ConnectionSettings, mode: 'configure' | 'preview'];
   save: [settings: ConnectionSettings];
 }>();
 const dialog = ref<HTMLDialogElement>();
@@ -62,12 +63,12 @@ function readSettings() {
   value.controls = { ...form.controls };
   return validateConnectionSettings(value);
 }
-function submit(connect: boolean) {
+function submit(mode: 'configure' | 'preview' | 'save') {
   validationError.value = '';
   try {
     const value = readSettings();
-    if (connect) emit('connect', value);
-    else emit('save', value);
+    if (mode === 'save') emit('save', value);
+    else emit('connect', value, mode);
   } catch (error) {
     validationError.value = error instanceof Error ? error.message : String(error);
   }
@@ -90,78 +91,71 @@ onMounted(() => {
     aria-labelledby="connection-title"
     @cancel.prevent="!busy && emit('close')"
   >
-    <form @submit.prevent="submit(true)">
+    <form @submit.prevent="submit('configure')">
       <header>
         <div>
-          <small>DEVICE CONNECTION</small>
-          <h2 id="connection-title">Connect your mouse</h2>
+          <h2 id="connection-title">连接 GX 设备</h2>
         </div>
-        <button
-          type="button"
-          aria-label="Close connection settings"
-          :disabled="busy"
-          @click="emit('close')"
-        >
+        <button type="button" aria-label="关闭连接设置" :disabled="busy" @click="emit('close')">
           ×
         </button>
       </header>
-      <p>
-        Choose the USB identity and button layout for your model. Defaults follow the SDK mouse
-        demo.
-      </p>
-      <div class="connection-fields">
-        <label v-for="field in fields" :key="field.key"
-          >{{ field.label
-          }}<input
-            v-model="form[field.key]"
-            :aria-label="field.label"
+      <p>首次连接请选择 USB 设备。已授权的设备可在下次打开或插入时自动识别。</p>
+      <details class="connection-options">
+        <summary>连接参数与按键布局</summary>
+        <div class="connection-fields">
+          <label v-for="field in fields" :key="field.key"
+            >{{ field.label
+            }}<input
+              v-model="form[field.key]"
+              :aria-label="field.label"
+              :disabled="busy"
+              autocomplete="off"
+              spellcheck="false"
+          /></label>
+        </div>
+        <label class="connection-preset"
+          >按键布局<select
+            v-model="selectedPreset"
+            aria-label="Button layout preset"
             :disabled="busy"
-            autocomplete="off"
-            spellcheck="false"
-        /></label>
-      </div>
-      <label class="connection-preset"
-        >Button layout<select
-          v-model="selectedPreset"
-          aria-label="Button layout preset"
-          :disabled="busy"
-          @change="preset"
+            @change="preset"
+          >
+            <option value="custom">Custom</option>
+            <option value="gpio">GX8315B2 GPIO</option>
+            <option value="legacy">GX8315B2 legacy / GX8312B3 LP</option>
+            <option value="8313">GX8313A3</option>
+          </select></label
         >
-          <option value="custom">Custom</option>
-          <option value="gpio">GX8315B2 GPIO</option>
-          <option value="legacy">GX8315B2 legacy / GX8312B3 LP</option>
-          <option value="8313">GX8313A3</option>
-        </select></label
-      >
-      <div class="control-fields">
-        <label v-for="button in buttons" :key="button.key"
-          >{{ button.label
-          }}<input
-            v-model.number="form.controls[button.key]"
-            :aria-label="button.label"
-            type="number"
-            min="0"
-            max="65535"
-            step="1"
-            :disabled="busy"
-            @input="selectedPreset = 'custom'"
-        /></label>
-      </div>
-      <p class="connection-hint">
-        Mouse USB default: A700:1002 · Usage 00FF:0001. You can override every value for a custom
-        model.
-      </p>
+        <div class="control-fields">
+          <label v-for="button in buttons" :key="button.key"
+            >{{ button.label
+            }}<input
+              v-model.number="form.controls[button.key]"
+              :aria-label="button.label"
+              type="number"
+              min="0"
+              max="65535"
+              step="1"
+              :disabled="busy"
+              @input="selectedPreset = 'custom'"
+          /></label>
+        </div>
+        <button type="button" :disabled="busy" @click="submit('save')">保存连接参数</button>
+      </details>
       <p v-if="!supported" class="connection-error" role="status">
-        WebHID is unavailable in this browser. You can still save connection settings and use the
-        demo devices.
+        此浏览器未提供 WebHID，可使用本地演示设备。
       </p>
       <p v-if="validationError || error" class="connection-error" role="alert">
         {{ validationError || error }}
       </p>
       <footer>
-        <button type="button" :disabled="busy" @click="submit(false)">Save settings</button
-        ><button type="submit" :disabled="busy || !supported">
-          {{ busy ? 'Connecting…' : 'Choose USB device' }}
+        <button type="button" :disabled="busy" @click="emit('demo')">体验演示设备</button>
+        <button type="button" :disabled="busy || !supported" @click="submit('preview')">
+          识别键盘或音频设备
+        </button>
+        <button type="submit" :disabled="busy || !supported">
+          {{ busy ? '连接中…' : '连接鼠标或接收器' }}
         </button>
       </footer>
     </form>
@@ -169,6 +163,15 @@ onMounted(() => {
 </template>
 
 <style scoped>
+.connection-options summary {
+  cursor: pointer;
+  color: #c0ded7;
+  font-size: 14px;
+}
+footer {
+  flex-wrap: wrap;
+}
+
 .connection-dialog {
   width: min(720px, calc(100% - 32px));
   max-height: calc(100dvh - 32px);

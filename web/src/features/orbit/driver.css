@@ -1,0 +1,122 @@
+.connect-orbit,
+.gx-text-button,
+.session-actions button,
+.driver-notice button {
+  border: 0;
+  background: transparent;
+  color: #b6e1d6;
+  font: inherit;
+  cursor: pointer;
+}
+.connect-orbit {
+  pointer-events: auto;
+  margin-inline-start: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 5px 15px;
+  border: 1px solid #89a9a050;
+  border-radius: 24px;
+  color: #dee9e6;
+  font-size: 13px;
+  background: #12202085;
+}
+.connect-orbit:hover {
+  border-color: #c9eee7aa;
+}
+.status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #8deacb;
+}
+.instance-line,
+.session-actions,
+.connection-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 24px;
+  color: #b7c8c3;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.instance-line {
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+.instance-line label,
+.session-actions label {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 100%;
+}
+.instance-line select,
+.session-actions select {
+  color: #dcf1eb;
+  border: 1px solid #76988d55;
+  border-radius: 5px;
+  background: #182224;
+  font: inherit;
+  padding: 6px 8px;
+  max-width: 100%;
+  min-width: 0;
+}
+.session-actions {
+  margin-top: 24px;
+  padding-top: 14px;
+  border-top: 1px solid #819e972f;
+}
+.session-actions button {
+  padding: 8px 14px;
+  border: 1px solid #72968c66;
+  border-radius: 5px;
+}
+.session-actions button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.gx-text-button {
+  font-size: 13px;
+  padding: 8px 0;
+}
+.back-basic {
+  margin-bottom: 10px;
+}
+.driver-error,
+.driver-notice {
+  font-size: 13px;
+  color: #ffb9aa;
+}
+.driver-notice {
+  position: fixed;
+  bottom: 16px;
+  right: 16px;
+  z-index: 10;
+  max-width: min(480px, 90vw);
+  background: #172323;
+  padding: 10px 16px;
+  border: 1px solid #78978960;
+  border-radius: 8px;
+}
+.driver-notice button {
+  margin-left: 10px;
+}
+@media (max-width: 500px) {
+  .orbit .masthead {
+    gap: 12px;
+  }
+  .connect-orbit {
+    min-height: 34px;
+    padding-inline: 10px;
+    font-size: 12px;
+  }
+  .instance-line {
+    gap: 6px;
+  }
+}
+.orbit[data-view='studio'] .connect-orbit {
+  margin-inline-start: 0;
+}

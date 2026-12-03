@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="360" viewBox="0 0 1200 360" role="img" aria-labelledby="title desc">
+  <title id="title">GX 设备轮盘 · 从键盘切到鼠标的三帧分镜</title>
+  <desc id="desc">第一帧键盘位于前方、鼠标在远处。第二帧键盘退场，鼠标沿弧线转向镜头。第三帧鼠标放大定格，灯区点亮。造型仅用于说明运动。</desc>
+  <defs>
+    <linearGradient id="shell" x1=".15" y1="0" x2=".9" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#bfc9cd"/><stop offset=".22" stop-color="#68747c"/><stop offset=".45" stop-color="#46525c"/><stop offset=".8" stop-color="#26313a"/><stop offset="1" stop-color="#151f29"/>
+    </linearGradient>
+    <linearGradient id="base" x2="0" y2="1"><stop stop-color="#39444b"/><stop offset="1" stop-color="#182329"/></linearGradient>
+    <radialGradient id="spot"><stop stop-color="#495b59" stop-opacity=".6"/><stop offset="1" stop-color="#1a2328" stop-opacity="0"/></radialGradient>
+    <g id="mouse">
+      <path d="M-91 7C-86-18-34-58 10-62C38-65 61-48 78-24C94 0 96 21 78 37C53 59 2 63-36 52C-70 43-97 26-91 7Z" fill="url(#shell)" stroke="#a9b4b9" stroke-width="1.4"/>
+      <path d="M-91 8C-72 34-26 52 16 50C61 49 84 35 91 18C89 46 55 63 14 65C-36 65-85 41-91 21Z" fill="#182229" stroke="#606e74" stroke-width="1.2"/>
+      <path d="M-67-21C-57-8-35 1-13 1C3-2 11-10 14-21M-28-50C-29-36-23-24-13-20M-78-6L-37-20L-22-26" fill="none" stroke="#202a31" stroke-width="2.6"/>
+      <path d="M-52-14L-27-24" fill="none" stroke="#161f25" stroke-width="10" stroke-linecap="round"/>
+      <path d="M-53-15L-28-25" fill="none" stroke="#7e8e93" stroke-width="5" stroke-linecap="round" stroke-dasharray="2 2"/>
+      <path d="M-57 20l13 7m4 1 11 4" fill="none" stroke="#27343c" stroke-width="4" stroke-linecap="round"/>
+      <path d="M-17 54C14 61 57 52 73 42" fill="none" stroke="#8af3dc" stroke-width="2.5" stroke-linecap="round"/>
+    </g>
+    <g id="keyboard" stroke-linejoin="round">
+      <path d="M-95-22L51-48L96 14L-51 46L-95-12Z" fill="#172128" stroke="#88969e"/>
+      <path d="M-95-22L52-51L96 9L-51 40Z" fill="url(#base)" stroke="#acb7bc"/>
+      <g transform="matrix(1 -.2 .58 .74 -83 -18)" stroke="#929da4" stroke-width=".8">
+        <path d="M0 0H133V50H0Z" fill="#343f48"/>
+        <path d="M0 10H133M0 20H133M0 30H133M0 40H133M10 0V40m10-40v50m10-50v40m10-40v40m10-40v40m10-40v40m10-40v40m10-40v40m10-40v40m10-40v50m10-50v50m10-50v50" fill="none"/>
+      </g>
+    </g>
+    <g id="track"><ellipse cy="14" rx="145" ry="51" fill="url(#spot)"/><path d="M-160-7C-116-58 89-65 148-23" fill="none" stroke="#58696c" stroke-dasharray="3 6"/><path d="M-164 8C-130 61 99 83 160 14" fill="none" stroke="#5c706e"/></g>
+  </defs>
+  <rect width="1200" height="360" rx="16" fill="#11191f"/>
+  <g fill="#f1f4f5" font-family="Noto Sans CJK SC, sans-serif">
+    <text x="32" y="46" font-size="24" font-weight="700">从键盘切到鼠标</text>
+    <text x="1168" y="44" text-anchor="end" font-size="13" fill="#a5b6bc">轮盘动线示意 · 概念造型</text>
+    <path d="M32 68H1168M398 88V331M799 88V331" stroke="#344149" fill="none"/>
+    <g transform="translate(201 194)"><use xlink:href="#track"/><use xlink:href="#keyboard" transform="translate(-8 -5) scale(1.22)"/><use xlink:href="#mouse" transform="translate(120 -46) scale(.23) rotate(-28)" opacity=".48"/></g>
+    <g transform="translate(600 194)"><use xlink:href="#track"/><use xlink:href="#keyboard" transform="translate(-116 -35) scale(.38)" opacity=".42"/><use xlink:href="#mouse" transform="translate(55 -17) rotate(-24) scale(.84)"/></g>
+    <g transform="translate(997 194)"><use xlink:href="#track"/><use xlink:href="#mouse" transform="translate(0 -8) scale(1.32)"/></g>
+    <g font-family="monospace" font-size="14" fill="#99e1ce"><text x="33" y="101">0 ms</text><text x="430" y="101">240 ms</text><text x="831" y="101">620 ms</text></g>
+    <g font-size="20" font-weight="600"><text x="32" y="296">键盘让位</text><text x="430" y="296">鼠标沿弧线转入</text><text x="831" y="296">定格，进入配置</text></g>
+    <g font-size="14" fill="#b1c0c3"><text x="32" y="323">点下一型号，旧设备向后退。</text><text x="430" y="323">侧面转向镜头，轮廓逐渐变大。</text><text x="831" y="323">镜头停稳，侧键和滚轮清晰可见。</text></g>
+  </g>
+</svg>

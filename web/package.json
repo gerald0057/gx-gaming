@@ -26,7 +26,8 @@
     "@gx-gaming/device-runtime": "0.1.0",
     "@gx-gaming/gx-mouse": "0.1.0",
     "@gx-gaming/gx-protocol": "0.1.0",
-    "@gx-gaming/hid": "0.1.0"
+    "@gx-gaming/hid": "0.1.0",
+    "three": "0.187.0"
   },
   "gxLayer": 5
 }
