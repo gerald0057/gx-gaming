@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ConnectionState } from '../device/models';
+import type { ConnectionState } from '@gx-gaming/device-contracts';
 import GxWordmark from './GxWordmark.vue';
 
 defineProps<{

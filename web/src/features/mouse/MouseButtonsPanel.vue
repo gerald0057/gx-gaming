@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { allows } from './access';
 import { computed, ref } from 'vue';
 import type {
   MouseBindingAction,
@@ -6,7 +7,7 @@ import type {
   MouseCapabilities,
   MouseMacro,
   MouseProfileSettings,
-} from '../../device/models';
+} from '@gx-gaming/mouse-model';
 
 const props = defineProps<{
   capabilities: MouseCapabilities;
@@ -44,9 +45,19 @@ const actionLabels: Record<MouseBindingAction, string> = {
   'lighting-toggle': 'Lighting toggle',
   macro: 'Macro',
   disabled: 'Disabled',
+  'device-action': 'Device action (preserved)',
 };
 
-const actions = Object.keys(actionLabels) as MouseBindingAction[];
+const actions = computed(() =>
+  (Object.keys(actionLabels) as MouseBindingAction[])
+    .filter((action) =>
+      action === 'device-action'
+        ? selectedBinding.value?.action === action
+        : !props.capabilities.supportedActions ||
+          props.capabilities.supportedActions.includes(action),
+    )
+    .filter((action) => action !== 'macro' || props.macros.length > 0),
+);
 const selectedButtonId = ref<MouseButtonId>(props.capabilities.buttonIds[0] ?? 'left');
 const safetyMessage = ref('');
 const selectedBinding = computed(
@@ -61,7 +72,19 @@ const emitBindings = (bindings: MouseProfileSettings['buttons']): void => {
 
 const updateBinding = (action: MouseBindingAction, value?: string): void => {
   safetyMessage.value = '';
-  if (selectedButtonId.value === 'left' && action !== 'primary-click') {
+  value ??=
+    action === 'keyboard'
+      ? 'KeyA'
+      : action === 'macro'
+        ? props.macros[0]?.id
+        : action === 'cpi-clutch'
+          ? String(props.capabilities.cpi.min)
+          : undefined;
+  if (
+    !props.capabilities.access &&
+    selectedButtonId.value === 'left' &&
+    action !== 'primary-click'
+  ) {
     const anotherPrimary = props.settings.buttons.some(
       ({ buttonId, action: currentAction }) =>
         buttonId !== selectedButtonId.value && currentAction === 'primary-click',
@@ -92,100 +115,103 @@ const eventValue = (event: Event): string => (event.target as HTMLInputElement).
       <p>Physical button IDs remain stable across profiles, bindings and firmware revisions.</p>
     </div>
 
-    <div class="button-layout">
-      <div class="button-map">
-        <svg viewBox="0 0 300 440" aria-hidden="true">
-          <path
-            class="button-map__body"
-            d="M150 18C84 18 49 80 49 174v91c0 99 36 157 101 157s101-58 101-157v-91C251 80 216 18 150 18Z"
-          />
-          <path d="M150 20v140M50 176h200" />
-          <rect x="137" y="67" width="26" height="61" rx="13" />
-          <path class="button-map__detail" d="M67 285c19 45 45 67 83 67s64-22 83-67" />
-        </svg>
+    <p v-if="!allows(capabilities, 'buttons', 0)" role="note">未查询 · 本地测试输入</p>
+    <fieldset :disabled="!allows(capabilities, 'buttons', 1)">
+      <div class="button-layout">
+        <div class="button-map">
+          <svg viewBox="0 0 300 440" aria-hidden="true">
+            <path
+              class="button-map__body"
+              d="M150 18C84 18 49 80 49 174v91c0 99 36 157 101 157s101-58 101-157v-91C251 80 216 18 150 18Z"
+            />
+            <path d="M150 20v140M50 176h200" />
+            <rect x="137" y="67" width="26" height="61" rx="13" />
+            <path class="button-map__detail" d="M67 285c19 45 45 67 83 67s64-22 83-67" />
+          </svg>
+          <button
+            v-for="(buttonId, index) in capabilities.buttonIds"
+            :key="buttonId"
+            class="button-hotspot"
+            :class="[`button-hotspot--${buttonId}`, { 'is-active': selectedButtonId === buttonId }]"
+            type="button"
+            :aria-label="buttonLabels[buttonId]"
+            @click="selectedButtonId = buttonId"
+          >
+            {{ (index + 1).toString().padStart(2, '0') }}
+          </button>
+        </div>
+
+        <div class="binding-editor">
+          <div class="binding-editor__header">
+            <div>
+              <span class="mouse-card__label">SELECTED CONTROL</span>
+              <h4>{{ buttonLabels[selectedButtonId] }}</h4>
+            </div>
+            <span>{{ selectedButtonId.toUpperCase() }}</span>
+          </div>
+
+          <div class="mouse-field">
+            <label for="button-action">ASSIGNMENT</label>
+            <select
+              id="button-action"
+              :value="selectedBinding.action"
+              @change="updateBinding(eventValue($event) as MouseBindingAction)"
+            >
+              <option v-for="action in actions" :key="action" :value="action">
+                {{ actionLabels[action] }}
+              </option>
+            </select>
+          </div>
+
+          <div v-if="selectedBinding.action === 'keyboard'" class="mouse-field">
+            <label for="keyboard-value">KEY / SHORTCUT</label>
+            <input
+              id="keyboard-value"
+              type="text"
+              placeholder="Example: Control+Shift+M"
+              :value="selectedBinding.value"
+              @change="updateBinding('keyboard', eventValue($event))"
+            />
+          </div>
+
+          <div v-if="selectedBinding.action === 'macro'" class="mouse-field">
+            <label for="macro-binding">MACRO</label>
+            <select
+              id="macro-binding"
+              :value="selectedBinding.value"
+              @change="updateBinding('macro', eventValue($event))"
+            >
+              <option value="">Select a macro</option>
+              <option v-for="macro in macros" :key="macro.id" :value="macro.id">
+                {{ macro.name }}
+              </option>
+            </select>
+          </div>
+
+          <p v-if="safetyMessage" class="binding-warning" role="alert">{{ safetyMessage }}</p>
+          <p class="mouse-help">
+            APP LAUNCH AND LOCAL FILE ACTIONS REQUIRE A RESIDENT DESKTOP SERVICE AND ARE NOT EXPOSED
+            BY WEBHID.
+          </p>
+        </div>
+      </div>
+
+      <div class="binding-summary">
         <button
-          v-for="(buttonId, index) in capabilities.buttonIds"
-          :key="buttonId"
-          class="button-hotspot"
-          :class="[`button-hotspot--${buttonId}`, { 'is-active': selectedButtonId === buttonId }]"
+          v-for="(binding, index) in settings.buttons"
+          :key="binding.buttonId"
           type="button"
-          :aria-label="buttonLabels[buttonId]"
-          @click="selectedButtonId = buttonId"
+          :class="{ 'is-active': selectedButtonId === binding.buttonId }"
+          @click="selectedButtonId = binding.buttonId"
         >
-          {{ (index + 1).toString().padStart(2, '0') }}
+          <span
+            >{{ (index + 1).toString().padStart(2, '0') }} /
+            {{ buttonLabels[binding.buttonId] }}</span
+          >
+          <strong>{{ actionLabels[binding.action] }}</strong>
         </button>
       </div>
-
-      <div class="binding-editor">
-        <div class="binding-editor__header">
-          <div>
-            <span class="mouse-card__label">SELECTED CONTROL</span>
-            <h4>{{ buttonLabels[selectedButtonId] }}</h4>
-          </div>
-          <span>{{ selectedButtonId.toUpperCase() }}</span>
-        </div>
-
-        <div class="mouse-field">
-          <label for="button-action">ASSIGNMENT</label>
-          <select
-            id="button-action"
-            :value="selectedBinding.action"
-            @change="updateBinding(eventValue($event) as MouseBindingAction)"
-          >
-            <option v-for="action in actions" :key="action" :value="action">
-              {{ actionLabels[action] }}
-            </option>
-          </select>
-        </div>
-
-        <div v-if="selectedBinding.action === 'keyboard'" class="mouse-field">
-          <label for="keyboard-value">KEY / SHORTCUT</label>
-          <input
-            id="keyboard-value"
-            type="text"
-            placeholder="Example: Control+Shift+M"
-            :value="selectedBinding.value"
-            @change="updateBinding('keyboard', eventValue($event))"
-          />
-        </div>
-
-        <div v-if="selectedBinding.action === 'macro'" class="mouse-field">
-          <label for="macro-binding">MACRO</label>
-          <select
-            id="macro-binding"
-            :value="selectedBinding.value"
-            @change="updateBinding('macro', eventValue($event))"
-          >
-            <option value="">Select a macro</option>
-            <option v-for="macro in macros" :key="macro.id" :value="macro.id">
-              {{ macro.name }}
-            </option>
-          </select>
-        </div>
-
-        <p v-if="safetyMessage" class="binding-warning" role="alert">{{ safetyMessage }}</p>
-        <p class="mouse-help">
-          APP LAUNCH AND LOCAL FILE ACTIONS REQUIRE A RESIDENT DESKTOP SERVICE AND ARE NOT EXPOSED
-          BY WEBHID.
-        </p>
-      </div>
-    </div>
-
-    <div class="binding-summary">
-      <button
-        v-for="(binding, index) in settings.buttons"
-        :key="binding.buttonId"
-        type="button"
-        :class="{ 'is-active': selectedButtonId === binding.buttonId }"
-        @click="selectedButtonId = binding.buttonId"
-      >
-        <span
-          >{{ (index + 1).toString().padStart(2, '0') }} /
-          {{ buttonLabels[binding.buttonId] }}</span
-        >
-        <strong>{{ actionLabels[binding.action] }}</strong>
-      </button>
-    </div>
+    </fieldset>
   </div>
 </template>
 

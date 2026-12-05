@@ -1,0 +1,9 @@
+# GX A5 protocol
+
+Pure TypeScript implementation of [HID protocol 3.0](../../../../docs/protocol/hid-protocol-v3.md).
+
+Create one `createGxClient(channel)` per physical connection and obtain logical targets with `client.target(id)`. Targets share one complete request/response queue. The latest document also defines command10 SYNC_FLASH: all SETs update RAM only, and only explicit10 persists the target configuration. Command10 is not implemented in this package or the current firmware stub; existing tests do not cover it. Commands currently cover discovery, two-level capabilities, profiles, rate, fixed CPI selection, buttons, macros, lighting, sensor and read-only battery. Lighting and sensor writes carry explicit `writeMask` values; unselected fields must be zero.
+
+64B reports use a 4B header and fixed 60B payload. The current implementation accepts request1 or response2 only. The document additionally reserves flag4 for command06 battery notifications (seq0, target+percent+charge, no error/ACK), gated by Battery subMask bit2. That receive path is not implemented and the original fixture is03 while latest firmware advertises05 without a sender (a documented capability mismatch). No command81/configuration/target notification is defined. Query status and targets explicitly. Replies contain an error code in their payload; `GxDeviceError.code` preserves defined wire values, including the gap at6. No write retries; timeout, malformed response or physical disconnect invalidates the connection. Reconnect and rediscover UIDs before resuming. A request guard can cancel queued work for one logical target without closing sibling sessions.
+
+The package imports only the generic HID contract. Browser handles, Vue, model mapping and firmware maintenance are outside it. Existing OTA/RF packets are not wrapped in A5.

@@ -1,5 +1,7 @@
 # Phase 1：鼠标 UI 原型
 
+> 原型阶段的通用保存状态仅适用于reference模型；当前GX接入以[3.0协议](../protocol/hid-protocol-v3.md)为准，所有SET更新RAM作预览、10独立保存；当前桩未实现Flash，参考模型不能替代GX验收。
+
 ## 目标
 
 使用 Mock Device 完成 GX-Gaming 视觉基线和鼠标核心配置交互，不连接真实 USB 设备。

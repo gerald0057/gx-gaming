@@ -1,50 +1,42 @@
 # Web
 
-GX-Gaming Vue 3 Web 配置应用。当前使用 Mock Transport 开发四类设备中心、多设备实例选择和鼠标配置体验，尚未接入真实 WebHID。
+Vue 3 配置界面。开发、安装、检查和构建从仓库根目录执行，统一使用根锁文件。
 
-## 开发命令
+- `src/app/App.vue`：应用装配，通过连接服务管理真实设备与可选模拟设备，并在卸载时释放管理器。
+- `src/app/driver.ts`：WebHID 配对、已授权设备发现、接收器目标变化及按 UID 恢复会话。
+- `src/features/orbit/`：首页轮盘、Blender 资产渲染、设备型号匹配及配置页。原型入口 `prototypes/orbit/` 复用同一套界面，仅启用本地预览。
+- `src/bindings/vue/use-device-registry.ts`：接收外部管理器并订阅快照；绑定销毁只取消订阅，不关闭外部会话。
+- `src/app/models.ts`：页面分类、导航与鼠标快照类型。
+- `src/features/mouse`：配置交互；默认、重置和 JSON 导入使用同一个型号模型。
+- `src/components`：通用组件。
 
-```text
+网页不拼接 USB 帧，也不持有 HIDDevice。旧的 `src/device`、`src/transport` 和 `src/protocol` 已迁出，SDK 通过公开 workspace 包入口消费。
+
+```sh
+# 仓库根目录
 npm ci
 npm run dev
-```
-
-## 质量检查
-
-```text
-npm run format:check
-npm run lint
-npm run typecheck
 npm run test:unit
 npm run build
-```
-
-E2E 测试默认使用本机 Chrome：
-
-```text
 npm run test:e2e
 ```
 
-```text
-web/
-├── src/
-│   ├── app/                 应用启动、路由和全局边界
-│   ├── components/          通用 UI 组件
-│   ├── features/
-│   │   ├── mouse/           鼠标功能
-│   │   ├── keyboard/        键盘扩展
-│   │   ├── wireless-mic/    无线麦扩展
-│   │   └── headset/         电竞耳机扩展
-│   ├── device/              设备领域模型
-│   ├── protocol/            TypeScript 协议实现
-│   ├── transport/           WebHID 与 Mock Transport
-│   ├── styles/              设计令牌和样式
-│   └── assets/              本地资源
-├── public/                  不经构建处理的静态资源
-└── tests/
-    ├── unit/
-    ├── integration/
-    └── e2e/
-```
+正式入口为 `/`。首次从「连接设备」选择「连接鼠标或接收器」授权。再次打开页面或插入已授权设备时，驱动按保存的 VID/PID、usage 和端点筛选，握手并确认鼠标身份后，轮盘立即转到对应型号。设备配置读取完成后开放编辑。目标变化通过“重新发现鼠标”或物理重连发现并核对UID，不依赖A5目标通知。
 
-依赖方向和维护规则见 [Web 架构](../docs/architecture/web.md)。
+SDK 鼠标的默认 VID/PID 为 `A700:1002`。已验证的接收器使用 `A700:1000`、usage `00FF:0001`，首次授权前可在「连接参数与按键布局」中将 Product ID 改为 `1000`。如果目标列表仅含接收器自身，页面显示「接收器已连接 · 等待鼠标」，保持当前轮盘位置，监听鼠标上线。该状态的通信只包含版本、身份和目标列表读取。
+
+直连 GX MK、GX Headset 或 GX Mic 可选「识别键盘或音频设备」。页面按已授权 HID 设备的厂商 ID 和完整商品名匹配轮盘，进入对应预览。仅上报键盘类别的接收器目标缺少具体型号，不能据此匹配 GX MK。
+
+手动拖动、点选和方向键都可切换型号。常规设备刷新会保留手动选择。配置页固定到当前实例，期间新识别的设备在返回轮盘后呈现。
+
+「连接参数与按键布局」可修改 USB 标识、HID usage 和五键映射。SDK 默认 A700:1002、usage 00FF:0001、GPIO 映射 0/1/2/3/4。「体验演示设备」或 `?demo=1` 会加载两台使用相同驱动接口的协议模拟鼠标。
+
+已连接的鼠标从会话的当前配置档读取灵敏度、按键及灯光，按设备公布的能力展示控件。「高级设置」提供完整的性能、宏、配置档和设备管理。GX MK 和离线鼠标提供浏览器本地预览，音频设备展示概念造型。
+
+当前GX实现仅提供固定CPI预置选择、RAM Profile和回报率，不读取source1或发送PREVIEW。最新规范要求全部SET仅RAM预览、10 SYNC_FLASH独立保存；当前SDK／固件尚未接入10，不显示已保存。改键、宏、灯效和Sensor保持可编辑的本地测试输入，SET只打印，ACK仅表示命令已应答；失败后先重新读取，再继续编辑，不自动重试。重新读取显示“设备已读取”，不会把失败或编辑序号当作成功应答。重新读取／重连恢复设备报告值，不自动重放输入。电量为独立只读状态；未知显示未知，不根据USB连接推断充电。无BLE sleep、idle或完整Power配置。
+
+3.0会话自动显示通信测试说明，`/?usb-loopback=1`也可在连接前显示入口说明；该参数不自动识别固件。旧版本固件在只读版本握手时拒绝接入。当前实机/native的电量均为未知，组件Mock的固定百分比仅用于展示回归。原维护协议未改动，页面尚未启用OTA/RF。
+
+共同初值和native联合回归见[通信联调契约](../docs/protocol/mouse-usb-loopback-contract.md)。
+
+3.0页面按一级和二级能力裁剪模块与写控件；未开放query的值明确标注为本地输入。电量只在连接和“重新读取”时查询。接收器目标需点击“重新发现鼠标”或物理重连重新发现，没有配置或目标变化A5通知。06电量通知已文档预留，最新固件05能力声明仍需与通知实现状态对齐，固件不发送、SDK尚无接收通路；不宣称已支持低电量通知。

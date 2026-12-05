@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { allows } from './access';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import type {
   MacroActionType,
@@ -6,7 +7,7 @@ import type {
   MouseCapabilities,
   MouseMacro,
   MouseMacroAction,
-} from '../../device/models';
+} from '@gx-gaming/mouse-model';
 
 const props = defineProps<{
   capabilities: MouseCapabilities;
@@ -17,7 +18,7 @@ const emit = defineEmits<{
   update: [macros: MouseMacro[]];
 }>();
 
-const actionTypes: readonly MacroActionType[] = [
+const allActionTypes: readonly MacroActionType[] = [
   'key-down',
   'key-up',
   'mouse-down',
@@ -25,8 +26,13 @@ const actionTypes: readonly MacroActionType[] = [
   'wheel',
   'delay',
 ];
+const actionTypes = computed(() => props.capabilities.macroActionTypes ?? allActionTypes);
 const selectedMacroId = ref(props.macros[0]?.id ?? '');
 const recording = ref(false);
+const recordingError = ref('');
+const canRecord = computed(
+  () => actionTypes.value.includes('key-down') && actionTypes.value.includes('key-up'),
+);
 let lastRecordedAt = 0;
 let sequence = 0;
 
@@ -35,7 +41,7 @@ const selectedMacro = computed(() => props.macros.find(({ id }) => id === select
 const actionCount = computed(() =>
   props.macros.reduce((sum, macro) => sum + macro.actions.length, 0),
 );
-const estimatedBytes = computed(() => actionCount.value * 8 + props.macros.length * 24);
+const estimatedBytes = computed(() => actionCount.value * 12 + props.macros.length * 24);
 
 watch(
   () => props.macros,
@@ -53,6 +59,7 @@ const cloneMacros = (): MouseMacro[] =>
   }));
 
 const updateMacro = (patch: Partial<MouseMacro>): void => {
+  if (!allows(props.capabilities, 'macros', 1)) return;
   emit(
     'update',
     cloneMacros().map((macro) =>
@@ -63,7 +70,10 @@ const updateMacro = (patch: Partial<MouseMacro>): void => {
 
 const createMacro = (): void => {
   if (props.macros.length >= props.capabilities.macros.maxCount) return;
-  const id = createId('macro');
+  let slot = 0;
+  while (props.macros.some((macro) => macro.id === `macro-${slot}`)) slot++;
+  const id = `macro-${slot}`;
+  if (!allows(props.capabilities, 'macros', 1)) return;
   emit('update', [
     ...cloneMacros(),
     {
@@ -78,6 +88,7 @@ const createMacro = (): void => {
 };
 
 const deleteMacro = (): void => {
+  if (!allows(props.capabilities, 'macros', 2)) return;
   const nextMacros = cloneMacros().filter(({ id }) => id !== selectedMacroId.value);
   emit('update', nextMacros);
   selectedMacroId.value = nextMacros[0]?.id ?? '';
@@ -97,7 +108,17 @@ const addActions = (actions: MouseMacroAction[]): void => {
 };
 
 const addAction = (): void => {
-  addActions([{ id: createId('action'), type: 'delay', value: 50 }]);
+  const type = actionTypes.value.includes('delay') ? 'delay' : actionTypes.value[0];
+  if (!type) return;
+  const value =
+    type === 'delay'
+      ? Math.min(50, props.capabilities.macroMaxDelayMs ?? 65535)
+      : type === 'wheel'
+        ? 1
+        : type.startsWith('key-')
+          ? 'KeyA'
+          : 'left';
+  addActions([{ id: createId('action'), type, value }]);
 };
 
 const updateAction = (actionId: string, patch: Partial<MouseMacroAction>): void => {
@@ -106,6 +127,18 @@ const updateAction = (actionId: string, patch: Partial<MouseMacroAction>): void 
     actions: selectedMacro.value.actions.map((action) =>
       action.id === actionId ? { ...action, ...patch } : { ...action },
     ),
+  });
+};
+
+const changeActionType = (action: MouseMacroAction, type: MacroActionType): void => {
+  const category = (value: MacroActionType) => value.split('-')[0];
+  const defaults = { delay: 50, wheel: 1, key: 'KeyA', mouse: 'left' };
+  updateAction(action.id, {
+    type,
+    value:
+      category(action.type) === category(type)
+        ? action.value
+        : defaults[category(type) as keyof typeof defaults],
   });
 };
 
@@ -135,10 +168,20 @@ const recordEvent = (event: KeyboardEvent, type: 'key-down' | 'key-up'): void =>
   const now = performance.now();
   const actions: MouseMacroAction[] = [];
   const delay = Math.round(now - lastRecordedAt);
-  if (lastRecordedAt && delay > 8) {
-    actions.push({ id: createId('action'), type: 'delay', value: Math.min(delay, 60_000) });
+  const pause = lastRecordedAt && delay > 8 ? delay : 0;
+  if (pause > (props.capabilities.macroMaxDelayMs ?? 65535)) {
+    recordingError.value = 'Recording stopped: pause exceeds device delay capability.';
+    stopRecording();
+    return;
   }
-  actions.push({ id: createId('action'), type, value: event.code });
+  const standaloneDelay = pause > 0 && actionTypes.value.includes('delay');
+  if (standaloneDelay) actions.push({ id: createId('action'), type: 'delay', value: pause });
+  actions.push({
+    id: createId('action'),
+    type,
+    value: event.code,
+    ...(pause && !standaloneDelay ? { delayBeforeMs: pause } : {}),
+  });
   lastRecordedAt = now;
   addActions(actions);
 };
@@ -147,7 +190,8 @@ const keyDownHandler = (event: KeyboardEvent): void => recordEvent(event, 'key-d
 const keyUpHandler = (event: KeyboardEvent): void => recordEvent(event, 'key-up');
 
 const startRecording = (): void => {
-  if (!selectedMacro.value) return;
+  if (!selectedMacro.value || !canRecord.value) return;
+  recordingError.value = '';
   recording.value = true;
   lastRecordedAt = 0;
   window.addEventListener('keydown', keyDownHandler, { capture: true });
@@ -196,7 +240,9 @@ onBeforeUnmount(stopRecording);
         <button
           class="macro-list__add"
           type="button"
-          :disabled="macros.length >= capabilities.macros.maxCount"
+          :disabled="
+            !allows(capabilities, 'macros', 1) || macros.length >= capabilities.macros.maxCount
+          "
           @click="createMacro"
         >
           ＋ NEW MACRO
@@ -204,12 +250,14 @@ onBeforeUnmount(stopRecording);
       </aside>
 
       <section v-if="selectedMacro" class="macro-editor">
+        <p v-if="!allows(capabilities, 'macros', 0)" role="note">未查询 · 本地测试输入</p>
         <div class="macro-editor__toolbar">
           <div class="mouse-field macro-name">
             <label for="macro-name">MACRO NAME</label>
             <input
               id="macro-name"
               type="text"
+              :disabled="!allows(capabilities, 'macros', 1)"
               :value="selectedMacro.name"
               @change="updateMacro({ name: eventValue($event) })"
             />
@@ -218,20 +266,28 @@ onBeforeUnmount(stopRecording);
             class="mouse-button record-button"
             :class="{ 'is-recording': recording }"
             type="button"
+            :disabled="!allows(capabilities, 'macros', 1) || !canRecord"
             @click="recording ? stopRecording() : startRecording()"
           >
             {{ recording ? '■ STOP · ESC' : '● RECORD KEYS' }}
           </button>
-          <button class="mouse-button mouse-button--danger" type="button" @click="deleteMacro">
+          <button
+            class="mouse-button mouse-button--danger"
+            type="button"
+            :disabled="!allows(capabilities, 'macros', 2)"
+            @click="deleteMacro"
+          >
             DELETE
           </button>
         </div>
 
+        <p v-if="recordingError" role="alert">{{ recordingError }}</p>
         <div class="repeat-row">
           <div class="mouse-field">
             <label for="repeat-mode">REPEAT MODE</label>
             <select
               id="repeat-mode"
+              :disabled="!allows(capabilities, 'macros', 1)"
               :value="selectedMacro.repeatMode"
               @change="updateMacro({ repeatMode: eventValue($event) as MacroRepeatMode })"
             >
@@ -246,7 +302,8 @@ onBeforeUnmount(stopRecording);
               id="repeat-count"
               type="number"
               min="1"
-              max="999"
+              max="65535"
+              :disabled="!allows(capabilities, 'macros', 1)"
               :value="selectedMacro.repeatCount"
               @change="updateMacro({ repeatCount: eventNumber($event) })"
             />
@@ -262,9 +319,13 @@ onBeforeUnmount(stopRecording);
             <span>{{ (index + 1).toString().padStart(2, '0') }}</span>
             <select
               class="mouse-select"
+              :disabled="!allows(capabilities, 'macros', 1)"
               :value="action.type"
-              @change="updateAction(action.id, { type: eventValue($event) as MacroActionType })"
+              @change="changeActionType(action, eventValue($event) as MacroActionType)"
             >
+              <option v-if="action.type === 'device-action'" value="device-action">
+                Device action (preserved)
+              </option>
               <option v-for="type in actionTypes" :key="type" :value="type">
                 {{ type.replace('-', ' ') }}
               </option>
@@ -272,6 +333,7 @@ onBeforeUnmount(stopRecording);
             <input
               class="mouse-input"
               :type="action.type === 'delay' || action.type === 'wheel' ? 'number' : 'text'"
+              :disabled="!allows(capabilities, 'macros', 1) || action.type === 'device-action'"
               :value="action.value"
               @change="
                 updateAction(action.id, {
@@ -282,14 +344,32 @@ onBeforeUnmount(stopRecording);
                 })
               "
             />
+            <small v-if="action.delayBeforeMs !== undefined" style="grid-column: 2 / -1"
+              >Pre-delay: {{ action.delayBeforeMs }} ms</small
+            >
             <div class="macro-action-row__tools">
-              <button type="button" aria-label="Move action up" @click="moveAction(index, -1)">
+              <button
+                type="button"
+                :disabled="!allows(capabilities, 'macros', 1)"
+                aria-label="Move action up"
+                @click="moveAction(index, -1)"
+              >
                 ↑
               </button>
-              <button type="button" aria-label="Move action down" @click="moveAction(index, 1)">
+              <button
+                type="button"
+                :disabled="!allows(capabilities, 'macros', 1)"
+                aria-label="Move action down"
+                @click="moveAction(index, 1)"
+              >
                 ↓
               </button>
-              <button type="button" aria-label="Delete action" @click="removeAction(action.id)">
+              <button
+                type="button"
+                :disabled="!allows(capabilities, 'macros', 1)"
+                aria-label="Delete action"
+                @click="removeAction(action.id)"
+              >
                 ×
               </button>
             </div>
@@ -300,7 +380,10 @@ onBeforeUnmount(stopRecording);
         <button
           class="mouse-button add-action"
           type="button"
-          :disabled="selectedMacro.actions.length >= capabilities.macros.maxActionsPerMacro"
+          :disabled="
+            !allows(capabilities, 'macros', 1) ||
+            selectedMacro.actions.length >= capabilities.macros.maxActionsPerMacro
+          "
           @click="addAction"
         >
           ＋ ADD ACTION

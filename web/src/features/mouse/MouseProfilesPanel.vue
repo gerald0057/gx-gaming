@@ -1,11 +1,13 @@
 <script setup lang="ts">
+import { allows } from './access';
 import { ref } from 'vue';
 import {
   cloneMouseConfiguration,
   cloneProfileSettings,
   createDefaultProfileSettings,
-} from '../../device/mouse-configuration';
-import type { MouseCapabilities, MouseConfiguration } from '../../device/models';
+  validateMouseConfiguration,
+} from '@gx-gaming/mouse-model';
+import type { MouseCapabilities, MouseConfiguration } from '@gx-gaming/mouse-model';
 
 const props = defineProps<{
   capabilities: MouseCapabilities;
@@ -14,11 +16,15 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   update: [configuration: MouseConfiguration];
+  reset: [scope: string];
 }>();
 
 const importMessage = ref('');
-let sequence = 0;
-const createId = (): string => `profile-${Date.now()}-${sequence++}`;
+const createId = (): string => {
+  let id = 1;
+  while (props.configuration.profiles.some((p) => p.id === `profile-${id}`)) id++;
+  return `profile-${id}`;
+};
 
 const updateProfiles = (configuration: MouseConfiguration): void => {
   emit('update', cloneMouseConfiguration(configuration));
@@ -32,7 +38,9 @@ const renameProfile = (profileId: string, name: string): void => {
   updateProfiles({
     ...props.configuration,
     profiles: props.configuration.profiles.map((profile) =>
-      profile.id === profileId ? { ...profile, name: name.trim() || profile.name } : profile,
+      profile.id === profileId
+        ? { ...profile, name: name.trim().length ? name : profile.name }
+        : profile,
     ),
   });
 };
@@ -66,6 +74,10 @@ const deleteProfile = (profileId: string): void => {
 };
 
 const resetProfile = (profileId: string): void => {
+  if (props.capabilities.access) {
+    emit('reset', profileId);
+    return;
+  }
   const defaultRate = props.capabilities.reportRates.includes(1000)
     ? 1000
     : (props.capabilities.reportRates[0] ?? 125);
@@ -75,7 +87,7 @@ const resetProfile = (profileId: string): void => {
       profile.id === profileId
         ? {
             ...profile,
-            settings: createDefaultProfileSettings(props.capabilities.buttonIds, defaultRate),
+            settings: createDefaultProfileSettings(props.capabilities, defaultRate),
           }
         : profile,
     ),
@@ -96,17 +108,6 @@ const exportProfiles = (): void => {
   URL.revokeObjectURL(url);
 };
 
-const isConfiguration = (value: unknown): value is MouseConfiguration => {
-  if (!value || typeof value !== 'object') return false;
-  const candidate = value as { activeProfileId?: unknown; profiles?: unknown; macros?: unknown };
-  return (
-    typeof candidate.activeProfileId === 'string' &&
-    Array.isArray(candidate.profiles) &&
-    candidate.profiles.length > 0 &&
-    Array.isArray(candidate.macros)
-  );
-};
-
 const importProfiles = async (event: Event): Promise<void> => {
   const input = event.target as HTMLInputElement;
   const file = input.files?.[0];
@@ -114,13 +115,11 @@ const importProfiles = async (event: Event): Promise<void> => {
   importMessage.value = '';
   try {
     const parsed = JSON.parse(await file.text()) as unknown;
-    const envelope = parsed as { schema?: unknown; configuration?: unknown };
-    if (envelope.schema !== 'gx-mouse-profile' || !isConfiguration(envelope.configuration)) {
+    const envelope = parsed as { schema?: unknown; version?: unknown; configuration?: unknown };
+    if (!envelope || envelope.schema !== 'gx-mouse-profile' || envelope.version !== 1) {
       throw new Error('Unsupported profile file.');
     }
-    if (envelope.configuration.profiles.length > props.capabilities.profileCount) {
-      throw new Error('Profile count exceeds device capability.');
-    }
+    validateMouseConfiguration(envelope.configuration, props.capabilities);
     updateProfiles(envelope.configuration);
     importMessage.value = 'PROFILE FILE IMPORTED · REVIEW AND SAVE TO DEVICE';
   } catch (error) {
@@ -138,7 +137,7 @@ const eventValue = (event: Event): string => (event.target as HTMLInputElement).
     <div class="mouse-panel__intro">
       <div>
         <span class="mouse-panel__eyebrow">05 / PROFILES</span>
-        <h3>Onboard memory</h3>
+        <h3>{{ capabilities.access ? 'RAM Profiles' : 'Onboard memory' }}</h3>
       </div>
       <p>
         {{ configuration.profiles.length }} / {{ capabilities.profileCount }} SLOTS ·
@@ -146,6 +145,7 @@ const eventValue = (event: Event): string => (event.target as HTMLInputElement).
       </p>
     </div>
 
+    <p v-if="!allows(capabilities, 'profiles', 0)" role="note">未查询 · 本地测试输入</p>
     <div class="profile-grid">
       <article
         v-for="(profile, index) in configuration.profiles"
@@ -160,6 +160,7 @@ const eventValue = (event: Event): string => (event.target as HTMLInputElement).
         <input
           class="profile-card__name"
           type="text"
+          :disabled="!allows(capabilities, 'profiles', 2)"
           :value="profile.name"
           :aria-label="`Profile ${index + 1} name`"
           @change="renameProfile(profile.id, eventValue($event))"
@@ -180,21 +181,33 @@ const eventValue = (event: Event): string => (event.target as HTMLInputElement).
           <button
             class="mouse-button"
             type="button"
-            :disabled="profile.id === configuration.activeProfileId"
+            :disabled="
+              !allows(capabilities, 'profiles', 4) || profile.id === configuration.activeProfileId
+            "
             @click="activateProfile(profile.id)"
           >
             ACTIVATE
           </button>
-          <button class="mouse-button" type="button" @click="duplicateProfile(profile.id)">
+          <button
+            class="mouse-button"
+            type="button"
+            :disabled="!allows(capabilities, 'profiles', 1) || !allows(capabilities, 'profiles', 4)"
+            @click="duplicateProfile(profile.id)"
+          >
             COPY
           </button>
-          <button class="mouse-button" type="button" @click="resetProfile(profile.id)">
+          <button
+            class="mouse-button"
+            type="button"
+            :disabled="!allows(capabilities, 'profiles', 5)"
+            @click="resetProfile(profile.id)"
+          >
             RESET
           </button>
           <button
             class="mouse-button mouse-button--danger"
             type="button"
-            :disabled="configuration.profiles.length <= 1"
+            :disabled="!allows(capabilities, 'profiles', 3) || configuration.profiles.length <= 1"
             @click="deleteProfile(profile.id)"
           >
             DELETE
@@ -205,7 +218,11 @@ const eventValue = (event: Event): string => (event.target as HTMLInputElement).
       <button
         class="profile-add"
         type="button"
-        :disabled="configuration.profiles.length >= capabilities.profileCount"
+        :disabled="
+          !allows(capabilities, 'profiles', 1) ||
+          !allows(capabilities, 'profiles', 4) ||
+          configuration.profiles.length >= capabilities.profileCount
+        "
         @click="duplicateProfile(configuration.activeProfileId)"
       >
         <span>＋</span>
@@ -213,7 +230,7 @@ const eventValue = (event: Event): string => (event.target as HTMLInputElement).
       </button>
     </div>
 
-    <div class="profile-transfer">
+    <div v-if="!capabilities.access" class="profile-transfer">
       <div>
         <span class="mouse-card__label">PORTABLE CONFIGURATION</span>
         <p>Export or import all profiles, macros and bindings as a versioned JSON package.</p>

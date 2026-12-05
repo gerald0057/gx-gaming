@@ -1,28 +1,53 @@
 <script setup lang="ts">
+import { allows } from './access';
 import { computed, ref } from 'vue';
-import type { DeviceSummary, MouseCapabilities } from '../../device/models';
+import type { DeviceSummary, BatteryStatus } from '@gx-gaming/device-contracts';
+import type { MouseCapabilities } from '@gx-gaming/mouse-model';
 
 const props = defineProps<{
   device: DeviceSummary;
   capabilities: MouseCapabilities;
+  battery?: BatteryStatus | undefined;
 }>();
 
 const emit = defineEmits<{
   factoryReset: [];
 }>();
 
+const chargeLabels = {
+  unknown: '充电状态未知',
+  discharging: '未充电',
+  charging: '充电中',
+  full: '已充满',
+};
 const confirmingReset = ref(false);
 const copied = ref(false);
 
 const capabilityItems = computed(() => [
-  `${props.capabilities.buttonIds.length} programmable buttons`,
-  `${props.capabilities.cpi.min.toLocaleString()}–${props.capabilities.cpi.max.toLocaleString()} CPI`,
-  `${props.capabilities.cpi.maxStages} CPI stages`,
-  `${Math.max(...props.capabilities.reportRates).toLocaleString()} Hz maximum report rate`,
-  `${props.capabilities.profileCount} onboard profile slots`,
-  `${props.capabilities.rgbZoneCount} RGB zone`,
-  `${props.capabilities.macros.maxCount} onboard macros`,
-  `${(props.capabilities.onboardStorageBytes / 1024).toFixed(0)} KB configuration storage`,
+  ...(allows(props.capabilities, 'buttons')
+    ? [`${props.capabilities.buttonIds.length} programmable buttons`]
+    : []),
+  ...(allows(props.capabilities, 'cpi')
+    ? [
+        `${props.capabilities.cpi.min.toLocaleString()}–${props.capabilities.cpi.max.toLocaleString()} CPI`,
+        `${props.capabilities.cpi.maxStages} CPI stages`,
+      ]
+    : []),
+  ...(allows(props.capabilities, 'rate') && props.capabilities.reportRates.length
+    ? [`${Math.max(...props.capabilities.reportRates).toLocaleString()} Hz maximum report rate`]
+    : []),
+  ...(allows(props.capabilities, 'profiles')
+    ? [`${props.capabilities.profileCount} profile slots`]
+    : []),
+  ...(allows(props.capabilities, 'lighting')
+    ? [`${props.capabilities.rgbZoneCount} RGB zone`]
+    : []),
+  ...(allows(props.capabilities, 'macros')
+    ? [`${props.capabilities.macros.maxCount} macro slots`]
+    : []),
+  ...(props.capabilities.onboardStorageBytes
+    ? [`${(props.capabilities.onboardStorageBytes / 1024).toFixed(0)} KB configuration storage`]
+    : []),
 ]);
 
 const hex = (value: number): string => `0x${value.toString(16).padStart(4, '0').toUpperCase()}`;
@@ -111,39 +136,49 @@ const reset = (): void => {
       </section>
     </div>
 
-    <div class="diagnostics-grid">
-      <article>
-        <span class="diagnostic-dot"></span>
-        <div><strong>CONFIG STORAGE</strong><small>CRC VALID · DUAL COPY READY</small></div>
-        <b>PASS</b>
-      </article>
-      <article>
-        <span class="diagnostic-dot"></span>
-        <div><strong>SENSOR LINK</strong><small>TRACKING STREAM NOMINAL</small></div>
-        <b>PASS</b>
-      </article>
-      <article>
-        <span class="diagnostic-dot"></span>
-        <div><strong>BUTTON MATRIX</strong><small>5 / 5 INPUTS AVAILABLE</small></div>
-        <b>PASS</b>
-      </article>
-    </div>
+    <section
+      v-if="capabilities.battery"
+      class="mouse-card"
+      data-testid="battery-status"
+      aria-label="电量状态"
+    >
+      <h4>电量</h4>
+      <p>{{ battery?.percent == null ? '电量未知' : battery.percent + '%' }}</p>
+      <p>{{ chargeLabels[battery?.charge ?? 'unknown'] }}</p>
+    </section>
 
     <section class="maintenance-card">
       <div>
         <span class="mouse-card__label">MAINTENANCE</span>
         <h4>Recovery actions</h4>
-        <p>Factory reset creates a complete default draft. Save is still required to commit it.</p>
+        <p>
+          {{
+            device.protocolVersion === '3.0'
+              ? 'Reset current RAM profiles. No persistent storage operation.'
+              : 'Restore the device configuration defaults.'
+          }}
+        </p>
       </div>
       <div class="mouse-actions">
-        <button class="mouse-button" type="button" disabled>FIRMWARE UPDATE · PHASE 5</button>
+        <button class="mouse-button" type="button" disabled>FIRMWARE UPDATE · UNAVAILABLE</button>
         <button
           class="mouse-button mouse-button--danger"
           :class="{ 'is-confirming': confirmingReset }"
           type="button"
+          :disabled="
+            !allows(capabilities, 'profiles', 5) ||
+            !allows(capabilities, 'profiles', 3) ||
+            !allows(capabilities, 'profiles', 4)
+          "
           @click="reset"
         >
-          {{ confirmingReset ? 'CONFIRM FACTORY RESET' : 'FACTORY RESET' }}
+          {{
+            confirmingReset
+              ? 'CONFIRM RESET'
+              : device.protocolVersion === '3.0'
+                ? 'RESET RAM PROFILES'
+                : 'FACTORY RESET'
+          }}
         </button>
       </div>
     </section>

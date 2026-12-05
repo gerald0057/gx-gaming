@@ -19,3 +19,7 @@ web/test-results/
 # Logs
 *.log
 npm-debug.log*
+
+# Workspace packages and execution scratch
+packages/**/dist/
+.superpowers/

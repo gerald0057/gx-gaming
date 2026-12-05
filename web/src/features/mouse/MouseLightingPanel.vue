@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import type { MouseCapabilities, MouseLightingSettings } from '../../device/models';
+import { allows } from './access';
+import type { MouseCapabilities, MouseLightingSettings } from '@gx-gaming/mouse-model';
 
 const props = defineProps<{
   capabilities: MouseCapabilities;
@@ -26,9 +27,12 @@ const eventChecked = (event: Event): boolean => (event.target as HTMLInputElemen
         <span class="mouse-panel__eyebrow">04 / RGB</span>
         <h3>One-zone lighting</h3>
       </div>
-      <p>{{ capabilities.rgbZoneCount }} ZONE · Hardware effect playback · Profile-aware state</p>
+      <p>{{ capabilities.rgbZoneCount }} ZONE · 本地输入示意 · Profile-aware state</p>
     </div>
 
+    <p v-if="!allows(capabilities, 'lighting', 0)" role="note">
+      未查询 · 本地测试输入，不是设备读回
+    </p>
     <div class="lighting-layout">
       <div class="lighting-preview" :style="{ '--preview-color': lighting.color }">
         <div class="lighting-preview__mouse">
@@ -42,7 +46,7 @@ const eventChecked = (event: Event): boolean => (event.target as HTMLInputElemen
           <span :class="{ 'is-on': lighting.enabled && lighting.effect !== 'off' }"></span>
         </div>
         <div>
-          <span class="mouse-card__label">LIVE PREVIEW</span>
+          <span class="mouse-card__label">LOCAL INPUT</span>
           <strong>{{ lighting.effect.toUpperCase() }}</strong>
           <small>{{ lighting.color.toUpperCase() }} · {{ lighting.brightness }}%</small>
         </div>
@@ -53,6 +57,7 @@ const eventChecked = (event: Event): boolean => (event.target as HTMLInputElemen
           LIGHTING ENABLED
           <input
             type="checkbox"
+            :disabled="!allows(capabilities, 'lighting', 1)"
             :checked="lighting.enabled"
             @change="update({ enabled: eventChecked($event) })"
           />
@@ -65,6 +70,7 @@ const eventChecked = (event: Event): boolean => (event.target as HTMLInputElemen
             class="mouse-button"
             :class="{ 'is-active': lighting.effect === effect }"
             type="button"
+            :disabled="!allows(capabilities, 'lighting', 2)"
             @click="update({ effect })"
           >
             {{ effect }}
@@ -78,11 +84,13 @@ const eventChecked = (event: Event): boolean => (event.target as HTMLInputElemen
               <input
                 id="lighting-color"
                 type="color"
+                :disabled="!allows(capabilities, 'lighting', 3)"
                 :value="lighting.color"
-                @input="update({ color: eventValue($event) })"
+                @change="update({ color: eventValue($event) })"
               />
               <input
                 type="text"
+                :disabled="!allows(capabilities, 'lighting', 3)"
                 :value="lighting.color"
                 @change="update({ color: eventValue($event) })"
               />
@@ -97,21 +105,23 @@ const eventChecked = (event: Event): boolean => (event.target as HTMLInputElemen
               type="range"
               min="0"
               max="100"
+              :disabled="!allows(capabilities, 'lighting', 4)"
               :value="lighting.brightness"
-              @input="update({ brightness: eventNumber($event) })"
+              @change="update({ brightness: eventNumber($event) })"
             />
           </div>
 
           <div class="mouse-field">
-            <label for="lighting-speed">EFFECT SPEED · {{ lighting.speed }}%</label>
+            <label for="lighting-speed">EFFECT SPEED · {{ lighting.speed }}</label>
             <input
               id="lighting-speed"
               class="mouse-range"
               type="range"
-              min="0"
-              max="100"
+              :min="capabilities.lightingSpeed?.min ?? 0"
+              :max="capabilities.lightingSpeed?.max ?? 100"
+              :disabled="!allows(capabilities, 'lighting', 5)"
               :value="lighting.speed"
-              @input="update({ speed: eventNumber($event) })"
+              @change="update({ speed: eventNumber($event) })"
             />
           </div>
 
@@ -119,10 +129,18 @@ const eventChecked = (event: Event): boolean => (event.target as HTMLInputElemen
             <label for="lighting-idle">IDLE OFF TIMER</label>
             <select
               id="lighting-idle"
+              :disabled="!allows(capabilities, 'lighting', 6)"
               :value="lighting.idleTimeoutMinutes"
               @change="update({ idleTimeoutMinutes: eventNumber($event) })"
             >
-              <option :value="0">Never</option>
+              <option
+                v-if="![0, 1, 5, 10, 30].includes(lighting.idleTimeoutMinutes)"
+                :disabled="!allows(capabilities, 'lighting', 6)"
+                :value="lighting.idleTimeoutMinutes"
+              >
+                {{ Math.round(lighting.idleTimeoutMinutes * 60) }} seconds
+              </option>
+              <option :value="0">0 seconds</option>
               <option :value="1">1 minute</option>
               <option :value="5">5 minutes</option>
               <option :value="10">10 minutes</option>
@@ -130,15 +148,6 @@ const eventChecked = (event: Event): boolean => (event.target as HTMLInputElemen
             </select>
           </div>
         </div>
-
-        <label class="mouse-toggle">
-          LINK LIGHTING TO PROFILE
-          <input
-            type="checkbox"
-            :checked="lighting.profileLinked"
-            @change="update({ profileLinked: eventChecked($event) })"
-          />
-        </label>
       </div>
     </div>
   </div>

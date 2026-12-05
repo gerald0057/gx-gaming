@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { DeviceCatalogItem } from '../device/models';
+import type { DeviceCatalogItem } from '../app/models';
 import DeviceVisual from './DeviceVisual.vue';
 
 defineProps<{

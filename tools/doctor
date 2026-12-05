@@ -155,16 +155,16 @@ fi
 if [[ -f "$PROJECT_ROOT/web/package.json" ]]; then
     pass 'Web package manifest exists.'
 
-    if [[ -f "$PROJECT_ROOT/web/package-lock.json" ]]; then
+    if [[ -f "$PROJECT_ROOT/package-lock.json" ]]; then
         pass 'Web dependency lock file exists.'
     else
-        warn 'web/package-lock.json is missing; production dependencies are not locked.'
+        warn 'package-lock.json is missing; production dependencies are not locked.'
     fi
 
-    if [[ -d "$PROJECT_ROOT/web/node_modules" ]]; then
+    if [[ -d "$PROJECT_ROOT/node_modules" ]]; then
         pass 'Web dependencies are installed.'
     else
-        warn 'Web dependencies are not installed; run npm ci in web/ after scaffolding.'
+        warn 'Web dependencies are not installed; run npm ci in the project root.'
     fi
 else
     info 'Web package manifest is not present yet; this is expected before Roadmap Phase 0.'

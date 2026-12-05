@@ -1,0 +1,31 @@
+{
+  "name": "@gx-gaming/gx-mouse",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "gxLayer": 4,
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./simulator": {
+      "types": "./dist/simulator.d.ts",
+      "import": "./dist/simulator.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -b"
+  },
+  "dependencies": {
+    "@gx-gaming/configuration": "0.1.0",
+    "@gx-gaming/mouse-model": "0.1.0",
+    "@gx-gaming/device-contracts": "0.1.0",
+    "@gx-gaming/gx-protocol": "0.1.0",
+    "@gx-gaming/hid": "0.1.0"
+  }
+}

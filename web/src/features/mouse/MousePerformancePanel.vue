@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { allows } from './access';
 import { computed } from 'vue';
-import type { MouseCapabilities, MouseProfileSettings } from '../../device/models';
+import type { MouseCapabilities, MouseProfileSettings } from '@gx-gaming/mouse-model';
 
 const props = defineProps<{
   capabilities: MouseCapabilities;
@@ -79,13 +80,18 @@ const formatInterval = (rate: number): string =>
       <p>Capability-driven sensitivity, report interval and sensor processing.</p>
     </div>
 
-    <div class="mouse-card mouse-card--wide">
+    <p v-if="capabilities.commandTestFeatures?.includes('sensor')" role="note">
+      Sensor 扩展仅打印参数，查询返回固定测试值。
+    </p>
+    <div v-if="allows(capabilities, 'cpi')" class="mouse-card mouse-card--wide">
       <div class="mouse-card__header">
         <div>
           <span class="mouse-card__label">SENSITIVITY STAGES</span>
           <h4>CPI</h4>
         </div>
-        <output>{{ activeStage.x.toLocaleString() }}</output>
+        <output>{{
+          allows(capabilities, 'cpi', 0) ? activeStage?.x.toLocaleString() : '未查询 · 本地输入'
+        }}</output>
       </div>
 
       <div class="cpi-stages">
@@ -95,6 +101,7 @@ const formatInterval = (rate: number): string =>
           class="cpi-stage"
           :class="{ 'is-active': settings.activeCpiStage === stage.id }"
           type="button"
+          :disabled="!allows(capabilities, 'cpi', 1)"
           :aria-label="`CPI stage ${index + 1}`"
           @click="emitSettings({ activeCpiStage: stage.id })"
         >
@@ -103,6 +110,7 @@ const formatInterval = (rate: number): string =>
           <small>{{ stage.enabled ? 'ENABLED' : 'OFF' }}</small>
         </button>
         <button
+          v-if="!capabilities.access && capabilities.cpi.editable !== false"
           class="cpi-stage cpi-stage--add"
           type="button"
           :disabled="settings.cpiStages.length >= capabilities.cpi.maxStages"
@@ -112,7 +120,7 @@ const formatInterval = (rate: number): string =>
         </button>
       </div>
 
-      <div class="cpi-editor">
+      <div v-if="!capabilities.access && capabilities.cpi.editable !== false" class="cpi-editor">
         <div class="mouse-field">
           <label for="cpi-x">CPI {{ settings.linkCpiAxes ? 'X / Y' : 'X AXIS' }}</label>
           <input
@@ -124,7 +132,7 @@ const formatInterval = (rate: number): string =>
             :step="capabilities.cpi.step"
             :value="activeStage.x"
             aria-label="CPI"
-            @input="updateActiveCpi('x', eventNumber($event))"
+            @change="updateActiveCpi('x', eventNumber($event))"
           />
           <input
             type="number"
@@ -147,7 +155,7 @@ const formatInterval = (rate: number): string =>
             :step="capabilities.cpi.step"
             :value="activeStage.y"
             aria-label="CPI Y"
-            @input="updateActiveCpi('y', eventNumber($event))"
+            @change="updateActiveCpi('y', eventNumber($event))"
           />
           <input
             type="number"
@@ -160,13 +168,24 @@ const formatInterval = (rate: number): string =>
         </div>
       </div>
 
-      <div class="mouse-actions cpi-actions">
+      <div
+        v-if="!capabilities.access && capabilities.cpi.editable !== false"
+        class="mouse-actions cpi-actions"
+      >
         <label v-if="capabilities.cpi.independentAxes" class="mouse-toggle cpi-link">
           LINK X / Y
           <input
             type="checkbox"
             :checked="settings.linkCpiAxes"
-            @change="emitSettings({ linkCpiAxes: eventChecked($event) })"
+            @change="
+              emitSettings({
+                linkCpiAxes: eventChecked($event),
+                cpiStages: settings.cpiStages.map((s) => ({
+                  ...s,
+                  y: eventChecked($event) ? s.x : s.y,
+                })),
+              })
+            "
           />
         </label>
         <button class="mouse-button mouse-button--danger" type="button" @click="removeActiveStage">
@@ -175,13 +194,20 @@ const formatInterval = (rate: number): string =>
       </div>
     </div>
 
-    <div class="mouse-card mouse-card--wide">
+    <p v-if="capabilities.commandTestFeatures?.includes('sensor')" role="note">
+      Sensor 扩展仅打印参数，查询返回固定测试值。
+    </p>
+    <div v-if="allows(capabilities, 'rate')" class="mouse-card mouse-card--wide">
       <div class="mouse-card__header">
         <div>
           <span class="mouse-card__label">USB RESPONSE</span>
           <h4>Polling rate</h4>
         </div>
-        <output>{{ formatRate(settings.reportRate) }} HZ</output>
+        <output>{{
+          allows(capabilities, 'rate', 0)
+            ? formatRate(settings.reportRate) + ' HZ'
+            : '未查询 · 本地输入'
+        }}</output>
       </div>
 
       <div class="report-rate-grid" aria-label="Polling rate">
@@ -191,6 +217,7 @@ const formatInterval = (rate: number): string =>
           class="report-rate"
           :class="{ 'is-active': settings.reportRate === rate, 'is-extreme': rate >= 4000 }"
           type="button"
+          :disabled="!allows(capabilities, 'rate', 1)"
           :aria-label="`${rate} Hz`"
           @click="emitSettings({ reportRate: rate })"
         >
@@ -203,7 +230,10 @@ const formatInterval = (rate: number): string =>
       </p>
     </div>
 
-    <div class="mouse-grid mouse-grid--three">
+    <p v-if="allows(capabilities, 'sensor') && !allows(capabilities, 'sensor', 0)" role="note">
+      Sensor 未查询 · 本地测试输入
+    </p>
+    <div v-if="allows(capabilities, 'sensor')" class="mouse-grid mouse-grid--three">
       <div class="mouse-card sensor-card">
         <span class="mouse-card__label">TRACKING</span>
         <h4>Lift-off distance</h4>
@@ -214,6 +244,7 @@ const formatInterval = (rate: number): string =>
             class="mouse-button"
             :class="{ 'is-active': settings.sensor.liftOffDistance === distance }"
             type="button"
+            :disabled="!allows(capabilities, 'sensor', 1)"
             @click="updateSensor({ liftOffDistance: distance })"
           >
             {{ distance }} MM
@@ -233,7 +264,8 @@ const formatInterval = (rate: number): string =>
           :step="capabilities.sensor.debounce.step"
           :value="settings.sensor.debounceMs"
           aria-label="Debounce"
-          @input="updateSensor({ debounceMs: eventNumber($event) })"
+          :disabled="!allows(capabilities, 'sensor', 5)"
+          @change="updateSensor({ debounceMs: eventNumber($event) })"
         />
       </div>
 
@@ -243,6 +275,7 @@ const formatInterval = (rate: number): string =>
           MOTION SYNC
           <input
             type="checkbox"
+            :disabled="!allows(capabilities, 'sensor', 2)"
             :checked="settings.sensor.motionSync"
             @change="updateSensor({ motionSync: eventChecked($event) })"
           />
@@ -251,6 +284,7 @@ const formatInterval = (rate: number): string =>
           ANGLE SNAPPING
           <input
             type="checkbox"
+            :disabled="!allows(capabilities, 'sensor', 3)"
             :checked="settings.sensor.angleSnapping"
             @change="updateSensor({ angleSnapping: eventChecked($event) })"
           />
@@ -259,6 +293,7 @@ const formatInterval = (rate: number): string =>
           RIPPLE CONTROL
           <input
             type="checkbox"
+            :disabled="!allows(capabilities, 'sensor', 4)"
             :checked="settings.sensor.rippleControl"
             @change="updateSensor({ rippleControl: eventChecked($event) })"
           />
