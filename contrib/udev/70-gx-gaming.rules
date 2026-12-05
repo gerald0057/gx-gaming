@@ -1,0 +1,5 @@
+# GX USB mouse A700:1002: Vendor HID is USB interface 01 (usage 00FF:0001).
+# Match device and interface parents separately; the dot property is event-local.
+# Install before 73-seat-late.rules so uaccess grants the active desktop user access.
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="a700", ATTRS{idProduct}=="1002", ENV{.GX_GAMING_USB_MOUSE}="1"
+SUBSYSTEM=="hidraw", ENV{.GX_GAMING_USB_MOUSE}=="1", ATTRS{bInterfaceNumber}=="01", MODE="0660", TAG+="uaccess"
