@@ -1,8 +1,115 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { Command, decodeFrame, encodeResponse } from '@gx-gaming/gx-protocol';
 import { createGxSimulator } from '@gx-gaming/gx-mouse/simulator';
 import { createAppDriver, defaultConnectionSettings } from '../../src/app/driver';
 
 describe('explicit configurable WebHID connection', () => {
+  it('rescans a reconnect arriving before the previous discovery finishes publishing', async () => {
+    const device = {
+      id: 'receiver',
+      vendorId: 0xa700,
+      productId: 0x1002,
+      productName: 'Receiver',
+      collections: [
+        {
+          usagePage: 255,
+          usage: 1,
+          inputReportIds: [0],
+          outputReportIds: [0],
+          featureReportIds: [],
+          children: [],
+        },
+      ],
+    };
+    let attached = true;
+    let notify = () => {};
+    let disconnect = () => {};
+    let opens = 0;
+    let raced = false;
+    const errors: string[] = [];
+    const driver = createAppDriver({
+      demo: false,
+      host: {
+        supported: true,
+        async requestDevices() {
+          return [];
+        },
+        async authorizedDevices() {
+          return attached ? [device] : [];
+        },
+        onDevicesChanged(fn) {
+          notify = fn;
+          return () => {};
+        },
+        async open() {
+          opens++;
+          const simulator = createGxSimulator();
+          const channel = simulator.openChannel();
+          const inputs = new Set<
+            (report: { type: 'input'; id: number; data: Uint8Array }) => void
+          >();
+          channel.subscribe((report) => {
+            for (const fn of inputs) fn({ ...report, type: 'input' });
+          });
+          const offs = new Set<() => void>();
+          disconnect = () => {
+            for (const fn of offs) fn();
+          };
+          return {
+            ...channel,
+            async send(report) {
+              const frame = decodeFrame(report.data);
+              if (frame.command === Command.LIST_TARGETS) {
+                for (const fn of inputs)
+                  fn({
+                    type: 'input',
+                    id: 0,
+                    data: encodeResponse(Command.LIST_TARGETS, frame.seq, []),
+                  });
+              } else await channel.send(report);
+            },
+            subscribe(fn) {
+              inputs.add(fn);
+              return () => {
+                inputs.delete(fn);
+              };
+            },
+            onDisconnect(fn) {
+              const callback = () => fn('unplugged');
+              offs.add(callback);
+              return () => {
+                offs.delete(callback);
+              };
+            },
+          };
+        },
+      },
+    });
+    try {
+      await driver.initialize(
+        undefined,
+        (error) => errors.push(error),
+        (_items, waiting) => {
+          if (!waiting || raced) return;
+          raced = true;
+          // attach publishes before its opening promise settles. Mimic the browser's
+          // next HID event at that exact boundary, without using a timing delay.
+          queueMicrotask(() => {
+            attached = false;
+            disconnect();
+            notify();
+            attached = true;
+            notify();
+          });
+        },
+      );
+      await vi.waitFor(() => expect(opens).toBe(2));
+      await vi.waitFor(() => expect(driver.waitingForTargets).toBe(true));
+      expect(errors).toEqual([]);
+    } finally {
+      await driver.dispose();
+    }
+  });
   it('uses configured USB filters and adds routed devices without confusing catalog IDs and UIDs', async () => {
     const simulator = createGxSimulator();
     const settings = {
@@ -116,7 +223,7 @@ describe('explicit configurable WebHID connection', () => {
       await driver.dispose();
     }
   });
-  it('restores a disconnected UID draft on re-pair without replaying it to the device', async () => {
+  it('discards protocol3 local test input on re-pair without replaying it', async () => {
     const simulator = createGxSimulator();
     const host = {
       supported: true,
@@ -148,21 +255,21 @@ describe('explicit configurable WebHID connection', () => {
     try {
       const [uid] = await driver.pair(defaultConnectionSettings());
       const previous = driver.manager.getSession(uid!)!;
-      previous.setWriteMode('preview');
+
       const value = previous.getSnapshot().configuration;
       value.profiles[0]!.settings.reportRate = 500;
       await previous.updateConfiguration(value);
       simulator.powerCycle();
       await driver.pair(defaultConnectionSettings());
       const recovered = driver.manager.getSession(uid!)!;
-      expect(recovered.getSnapshot().configuration.profiles[0]!.settings.reportRate).toBe(500);
+      expect(recovered.getSnapshot().configuration.profiles[0]!.settings.reportRate).toBe(1000);
       expect(recovered.getSnapshot().deviceConfiguration!.profiles[0]!.settings.reportRate).toBe(
         1000,
       );
-      expect(recovered.getSnapshot().dirty).toBe(true);
-      await recovered.saveConfiguration();
+      expect(recovered.getSnapshot().dirty).toBe(false);
+      await expect(recovered.saveConfiguration()).rejects.toThrow(/storage/);
       expect(recovered.getSnapshot().deviceConfiguration!.profiles[0]!.settings.reportRate).toBe(
-        500,
+        1000,
       );
     } finally {
       await driver.dispose();

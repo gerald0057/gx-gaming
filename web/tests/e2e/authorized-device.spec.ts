@@ -1,15 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 import { createGxSimulator } from '@gx-gaming/gx-mouse/simulator';
-import {
-  Command,
-  decodeFrame,
-  decodeRequest,
-  encodeNotification,
-  encodeResponse,
-} from '@gx-gaming/gx-protocol';
+import { Command, decodeFrame, decodeRequest, encodeResponse } from '@gx-gaming/gx-protocol';
 
 // Only the browser's native HID boundary is replaced. Discovery, binary requests,
-// UID routing, RAM/Flash and the Vue UI all use the production code.
+// UID routing, RAM Profile state and the Vue UI all use production code.
 async function receiver(page: Page, { productId = 0x1002, initiallyEmpty = false } = {}) {
   const simulator = createGxSimulator();
   let channel: ReturnType<typeof simulator.openChannel> | undefined;
@@ -123,10 +117,6 @@ async function receiver(page: Page, { productId = 0x1002, initiallyEmpty = false
       sessionStorage.removeItem('attached');
       hid.dispatchEvent(Object.assign(new Event('disconnect'), { device }));
     });
-    document.addEventListener('test-targets', (event) => {
-      const data = new DataView(Uint8Array.from((event as CustomEvent<number[]>).detail).buffer);
-      device.dispatchEvent(Object.assign(new Event('inputreport'), { reportId: 0, data }));
-    });
   }, productId);
   return {
     choose: () => {
@@ -140,13 +130,6 @@ async function receiver(page: Page, { productId = 0x1002, initiallyEmpty = false
     choosers: () => choosers,
     plug: () => page.evaluate(() => document.dispatchEvent(new Event('test-plug'))),
     unplug: () => page.evaluate(() => document.dispatchEvent(new Event('test-unplug'))),
-    targetsChanged: () =>
-      page.evaluate(
-        (bytes) => document.dispatchEvent(new CustomEvent('test-targets', { detail: bytes })),
-        Array.from(
-          encodeNotification({ command: Command.TARGETS_CHANGED, target: 0, data: undefined }),
-        ),
-      ),
   };
 }
 
@@ -179,7 +162,7 @@ test('keeps the verified A700:1000 receiver visible without a mouse and rediscov
   await usb.plug();
   await expect(waiting).toBeVisible();
   usb.enableMice();
-  await usb.targetsChanged();
+  await page.getByRole('button', { name: '重新发现鼠标' }).click();
   await expect(page.locator('#model')).toHaveText('GX Mouse');
   await expect(page.getByRole('button', { name: '设备连接 · 2' })).toBeVisible();
 });
@@ -208,20 +191,19 @@ test('authorized receiver rotates on recognition and reconnect, never steals man
   const instance = page.getByLabel('当前设备', { exact: true });
   const second = await instance.getByRole('option').last().getAttribute('value');
   await instance.selectOption(second!);
-  await page.getByLabel('写入方式').selectOption('preview');
   await page.getByRole('button', { name: '3,200', exact: true }).click();
-  await expect(page.getByText('待保存', { exact: true })).toBeVisible();
+  await expect(page.getByText('命令已应答', { exact: true })).toBeVisible();
   await usb.unplug();
   await expect(page.getByText('等待此设备连接', { exact: false }).last()).toBeVisible();
   await expect(page.getByLabel('灵敏度数值')).toHaveCount(0);
   await usb.plug();
-  await expect(page.getByLabel('灵敏度数值')).toHaveValue('3200');
+  await expect(page.getByLabel('当前固定CPI')).toContainText('3,200');
   await expect(instance).toHaveValue(second!);
   await expect(page.getByRole('button', { name: '设备连接 · 2' })).toBeVisible();
   await page.getByRole('button', { name: '返回', exact: true }).click();
   await page.getByRole('button', { name: 'Show GX Mic' }).click();
   await expect(title).toHaveText('GX Mic');
-  await usb.targetsChanged();
+  await page.getByRole('button', { name: '重新发现鼠标' }).click();
   await expect(title).toHaveText('GX Mouse');
   await expect(page.getByRole('button', { name: '设备连接 · 2' })).toBeVisible();
   expect(usb.choosers()).toBe(0);

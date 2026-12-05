@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { allows } from './access';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import type {
   MacroActionType,
@@ -58,6 +59,7 @@ const cloneMacros = (): MouseMacro[] =>
   }));
 
 const updateMacro = (patch: Partial<MouseMacro>): void => {
+  if (!allows(props.capabilities, 'macros', 1)) return;
   emit(
     'update',
     cloneMacros().map((macro) =>
@@ -71,6 +73,7 @@ const createMacro = (): void => {
   let slot = 0;
   while (props.macros.some((macro) => macro.id === `macro-${slot}`)) slot++;
   const id = `macro-${slot}`;
+  if (!allows(props.capabilities, 'macros', 1)) return;
   emit('update', [
     ...cloneMacros(),
     {
@@ -85,6 +88,7 @@ const createMacro = (): void => {
 };
 
 const deleteMacro = (): void => {
+  if (!allows(props.capabilities, 'macros', 2)) return;
   const nextMacros = cloneMacros().filter(({ id }) => id !== selectedMacroId.value);
   emit('update', nextMacros);
   selectedMacroId.value = nextMacros[0]?.id ?? '';
@@ -236,7 +240,9 @@ onBeforeUnmount(stopRecording);
         <button
           class="macro-list__add"
           type="button"
-          :disabled="macros.length >= capabilities.macros.maxCount"
+          :disabled="
+            !allows(capabilities, 'macros', 1) || macros.length >= capabilities.macros.maxCount
+          "
           @click="createMacro"
         >
           ＋ NEW MACRO
@@ -244,12 +250,14 @@ onBeforeUnmount(stopRecording);
       </aside>
 
       <section v-if="selectedMacro" class="macro-editor">
+        <p v-if="!allows(capabilities, 'macros', 0)" role="note">未查询 · 本地测试输入</p>
         <div class="macro-editor__toolbar">
           <div class="mouse-field macro-name">
             <label for="macro-name">MACRO NAME</label>
             <input
               id="macro-name"
               type="text"
+              :disabled="!allows(capabilities, 'macros', 1)"
               :value="selectedMacro.name"
               @change="updateMacro({ name: eventValue($event) })"
             />
@@ -258,12 +266,17 @@ onBeforeUnmount(stopRecording);
             class="mouse-button record-button"
             :class="{ 'is-recording': recording }"
             type="button"
-            :disabled="!canRecord"
+            :disabled="!allows(capabilities, 'macros', 1) || !canRecord"
             @click="recording ? stopRecording() : startRecording()"
           >
             {{ recording ? '■ STOP · ESC' : '● RECORD KEYS' }}
           </button>
-          <button class="mouse-button mouse-button--danger" type="button" @click="deleteMacro">
+          <button
+            class="mouse-button mouse-button--danger"
+            type="button"
+            :disabled="!allows(capabilities, 'macros', 2)"
+            @click="deleteMacro"
+          >
             DELETE
           </button>
         </div>
@@ -274,6 +287,7 @@ onBeforeUnmount(stopRecording);
             <label for="repeat-mode">REPEAT MODE</label>
             <select
               id="repeat-mode"
+              :disabled="!allows(capabilities, 'macros', 1)"
               :value="selectedMacro.repeatMode"
               @change="updateMacro({ repeatMode: eventValue($event) as MacroRepeatMode })"
             >
@@ -289,6 +303,7 @@ onBeforeUnmount(stopRecording);
               type="number"
               min="1"
               max="65535"
+              :disabled="!allows(capabilities, 'macros', 1)"
               :value="selectedMacro.repeatCount"
               @change="updateMacro({ repeatCount: eventNumber($event) })"
             />
@@ -304,6 +319,7 @@ onBeforeUnmount(stopRecording);
             <span>{{ (index + 1).toString().padStart(2, '0') }}</span>
             <select
               class="mouse-select"
+              :disabled="!allows(capabilities, 'macros', 1)"
               :value="action.type"
               @change="changeActionType(action, eventValue($event) as MacroActionType)"
             >
@@ -317,7 +333,7 @@ onBeforeUnmount(stopRecording);
             <input
               class="mouse-input"
               :type="action.type === 'delay' || action.type === 'wheel' ? 'number' : 'text'"
-              :disabled="action.type === 'device-action'"
+              :disabled="!allows(capabilities, 'macros', 1) || action.type === 'device-action'"
               :value="action.value"
               @change="
                 updateAction(action.id, {
@@ -332,13 +348,28 @@ onBeforeUnmount(stopRecording);
               >Pre-delay: {{ action.delayBeforeMs }} ms</small
             >
             <div class="macro-action-row__tools">
-              <button type="button" aria-label="Move action up" @click="moveAction(index, -1)">
+              <button
+                type="button"
+                :disabled="!allows(capabilities, 'macros', 1)"
+                aria-label="Move action up"
+                @click="moveAction(index, -1)"
+              >
                 ↑
               </button>
-              <button type="button" aria-label="Move action down" @click="moveAction(index, 1)">
+              <button
+                type="button"
+                :disabled="!allows(capabilities, 'macros', 1)"
+                aria-label="Move action down"
+                @click="moveAction(index, 1)"
+              >
                 ↓
               </button>
-              <button type="button" aria-label="Delete action" @click="removeAction(action.id)">
+              <button
+                type="button"
+                :disabled="!allows(capabilities, 'macros', 1)"
+                aria-label="Delete action"
+                @click="removeAction(action.id)"
+              >
                 ×
               </button>
             </div>
@@ -349,7 +380,10 @@ onBeforeUnmount(stopRecording);
         <button
           class="mouse-button add-action"
           type="button"
-          :disabled="selectedMacro.actions.length >= capabilities.macros.maxActionsPerMacro"
+          :disabled="
+            !allows(capabilities, 'macros', 1) ||
+            selectedMacro.actions.length >= capabilities.macros.maxActionsPerMacro
+          "
           @click="addAction"
         >
           ＋ ADD ACTION

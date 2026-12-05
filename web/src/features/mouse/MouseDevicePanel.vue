@@ -1,47 +1,50 @@
 <script setup lang="ts">
+import { allows } from './access';
 import { computed, ref } from 'vue';
-import type { DeviceSummary } from '@gx-gaming/device-contracts';
-import type { MouseCapabilities, MousePowerSettings } from '@gx-gaming/mouse-model';
+import type { DeviceSummary, BatteryStatus } from '@gx-gaming/device-contracts';
+import type { MouseCapabilities } from '@gx-gaming/mouse-model';
 
 const props = defineProps<{
   device: DeviceSummary;
   capabilities: MouseCapabilities;
-  power?: MousePowerSettings | undefined;
+  battery?: BatteryStatus | undefined;
 }>();
 
 const emit = defineEmits<{
   factoryReset: [];
-  power: [value: MousePowerSettings];
 }>();
 
-const timeoutFields = [
-  { key: 'idleSeconds', label: 'Idle timeout (seconds)' },
-  { key: 'sleepSeconds', label: 'Sleep timeout (seconds)' },
-  { key: 'ledOffSeconds', label: 'LED off timeout (seconds)' },
-] as const;
-const previousTimeouts = new Map<string, number>();
-function setNever(key: 'idleSeconds' | 'sleepSeconds' | 'ledOffSeconds', never: boolean) {
-  if (!props.power || !props.capabilities.power) return;
-  if (never && props.power[key] !== 0xffffffff) previousTimeouts.set(key, props.power[key]);
-  emit('power', {
-    ...props.power,
-    [key]: never
-      ? 0xffffffff
-      : (previousTimeouts.get(key) ?? Math.min(60, props.capabilities.power.timeoutMaxSeconds)),
-  });
-}
-
+const chargeLabels = {
+  unknown: '充电状态未知',
+  discharging: '未充电',
+  charging: '充电中',
+  full: '已充满',
+};
 const confirmingReset = ref(false);
 const copied = ref(false);
 
 const capabilityItems = computed(() => [
-  `${props.capabilities.buttonIds.length} programmable buttons`,
-  `${props.capabilities.cpi.min.toLocaleString()}–${props.capabilities.cpi.max.toLocaleString()} CPI`,
-  `${props.capabilities.cpi.maxStages} CPI stages`,
-  `${Math.max(...props.capabilities.reportRates).toLocaleString()} Hz maximum report rate`,
-  `${props.capabilities.profileCount} onboard profile slots`,
-  `${props.capabilities.rgbZoneCount} RGB zone`,
-  `${props.capabilities.macros.maxCount} onboard macros`,
+  ...(allows(props.capabilities, 'buttons')
+    ? [`${props.capabilities.buttonIds.length} programmable buttons`]
+    : []),
+  ...(allows(props.capabilities, 'cpi')
+    ? [
+        `${props.capabilities.cpi.min.toLocaleString()}–${props.capabilities.cpi.max.toLocaleString()} CPI`,
+        `${props.capabilities.cpi.maxStages} CPI stages`,
+      ]
+    : []),
+  ...(allows(props.capabilities, 'rate') && props.capabilities.reportRates.length
+    ? [`${Math.max(...props.capabilities.reportRates).toLocaleString()} Hz maximum report rate`]
+    : []),
+  ...(allows(props.capabilities, 'profiles')
+    ? [`${props.capabilities.profileCount} profile slots`]
+    : []),
+  ...(allows(props.capabilities, 'lighting')
+    ? [`${props.capabilities.rgbZoneCount} RGB zone`]
+    : []),
+  ...(allows(props.capabilities, 'macros')
+    ? [`${props.capabilities.macros.maxCount} macro slots`]
+    : []),
   ...(props.capabilities.onboardStorageBytes
     ? [`${(props.capabilities.onboardStorageBytes / 1024).toFixed(0)} KB configuration storage`]
     : []),
@@ -133,43 +136,15 @@ const reset = (): void => {
       </section>
     </div>
 
-    <section v-if="power && capabilities.power" class="mouse-card power-settings">
-      <div class="mouse-card__header">
-        <div>
-          <span class="mouse-card__label">POWER</span>
-          <h4>Idle & sleep</h4>
-        </div>
-      </div>
-      <div class="mouse-grid">
-        <label v-for="field in timeoutFields" :key="field.key" class="mouse-field">
-          {{ field.label }}
-          <input
-            class="mouse-input"
-            type="number"
-            :aria-label="field.label"
-            :disabled="power[field.key] === 0xffffffff"
-            :value="power[field.key] === 0xffffffff ? '' : power[field.key]"
-            min="0"
-            :max="capabilities.power.timeoutMaxSeconds"
-            step="1"
-            @change="
-              emit('power', {
-                ...power,
-                [field.key]: Number(($event.target as HTMLInputElement).value),
-              })
-            "
-          />
-          <span
-            ><input
-              type="checkbox"
-              :aria-label="`${field.label} never`"
-              :checked="power[field.key] === 0xffffffff"
-              @change="setNever(field.key, ($event.target as HTMLInputElement).checked)"
-            />
-            Never</span
-          >
-        </label>
-      </div>
+    <section
+      v-if="capabilities.battery"
+      class="mouse-card"
+      data-testid="battery-status"
+      aria-label="电量状态"
+    >
+      <h4>电量</h4>
+      <p>{{ battery?.percent == null ? '电量未知' : battery.percent + '%' }}</p>
+      <p>{{ chargeLabels[battery?.charge ?? 'unknown'] }}</p>
     </section>
 
     <section class="maintenance-card">
@@ -177,8 +152,11 @@ const reset = (): void => {
         <span class="mouse-card__label">MAINTENANCE</span>
         <h4>Recovery actions</h4>
         <p>
-          Restore device defaults using the selected write behavior. Preview changes need an
-          explicit save.
+          {{
+            device.protocolVersion === '3.0'
+              ? 'Reset current RAM profiles. No persistent storage operation.'
+              : 'Restore the device configuration defaults.'
+          }}
         </p>
       </div>
       <div class="mouse-actions">
@@ -187,9 +165,20 @@ const reset = (): void => {
           class="mouse-button mouse-button--danger"
           :class="{ 'is-confirming': confirmingReset }"
           type="button"
+          :disabled="
+            !allows(capabilities, 'profiles', 5) ||
+            !allows(capabilities, 'profiles', 3) ||
+            !allows(capabilities, 'profiles', 4)
+          "
           @click="reset"
         >
-          {{ confirmingReset ? 'CONFIRM FACTORY RESET' : 'FACTORY RESET' }}
+          {{
+            confirmingReset
+              ? 'CONFIRM RESET'
+              : device.protocolVersion === '3.0'
+                ? 'RESET RAM PROFILES'
+                : 'FACTORY RESET'
+          }}
         </button>
       </div>
     </section>

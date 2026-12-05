@@ -1,6 +1,25 @@
 import { expect, test, type Page } from '@playwright/test';
 const orbit = (page: Page) => page.locator('#scene');
 const instance = (page: Page) => page.getByLabel('当前设备', { exact: true });
+
+test('protocol3 uses fixed presets, command receipt and no save controls at mobile width', async ({
+  page,
+}) => {
+  await demoStudio(page);
+  await expect(page.getByRole('note')).toContainText('仅打印');
+  await expect(page.getByLabel('写入方式')).toHaveCount(0);
+  await expect(page.getByLabel('灵敏度数值')).toHaveCount(0);
+  await page.getByRole('button', { name: '1,800', exact: true }).click();
+  await expect(page.getByText('命令已应答', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: /高级设置/ }).click();
+  await expect(page.getByRole('button', { name: '＋ STAGE', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('combobox', { name: 'Write behavior' })).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'RELOAD DEVICE', exact: true }).scrollIntoViewIfNeeded();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: '/tmp/gx-protocol3-mobile.png' });
+});
+
 async function demoStudio(page: Page) {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('./?demo=1');
@@ -65,18 +84,15 @@ test('keeps drafts and hardware capabilities isolated by mouse UID', async ({ pa
   const other = await instance(page)
     .getByRole('option', { name: /Vector/ })
     .getAttribute('value');
-  await page.getByLabel('写入方式').selectOption('preview');
   await page.getByRole('button', { name: '3,200', exact: true }).click();
-  await expect(page.getByText('待保存', { exact: true })).toBeVisible();
+  await expect(page.getByText('命令已应答', { exact: true })).toBeVisible();
   await instance(page).selectOption(other!);
-  await expect(page.getByLabel('灵敏度数值')).toHaveValue('800');
+  await expect(page.getByLabel('当前固定CPI')).toContainText('800');
   await page.getByRole('button', { name: /高级设置/ }).click();
   await expect(page.getByRole('button', { name: '2000 Hz', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '8000 Hz', exact: true })).toHaveCount(0);
   await instance(page).selectOption(first);
-  await expect(page.getByLabel('灵敏度数值')).toHaveValue('3200');
-  await page.getByRole('button', { name: '保存到设备', exact: true }).click();
-  await expect(page.getByText('演示设备已同步', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('当前固定CPI')).toContainText('3,200');
   await page.getByRole('button', { name: /高级设置/ }).click();
   await expect(page.getByRole('button', { name: '8000 Hz', exact: true })).toBeVisible();
 });
@@ -98,7 +114,7 @@ test('connected lighting, assignments, profiles and device modules remain reacha
   await page.getByRole('button', { name: 'Back side', exact: true }).click();
   await expect(page.locator('#button-action')).toHaveValue('forward');
   await page.getByRole('button', { name: /03 Macros/ }).click();
-  await expect(page.getByText('Quick Command', { exact: true })).toBeVisible();
+  await expect(page.getByText('Test', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: /04 RGB/ }).click();
   await expect(page.locator('#lighting-brightness')).toHaveValue('40');
   await page.getByRole('button', { name: /05 Profiles/ }).click();
@@ -107,22 +123,18 @@ test('connected lighting, assignments, profiles and device modules remain reacha
   await expect(page.getByText('475838332d4d312d3030413446323143', { exact: true })).toBeVisible();
 });
 
-test('uses the existing write modes, reset/read controls and old device deep links', async ({
-  page,
-}) => {
+test('RAM configuration reload, unknown battery and old device deep links', async ({ page }) => {
   await advanced(page);
   await page.getByRole('button', { name: '500 Hz', exact: true }).click();
+  await expect(page.getByText('命令已应答', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '500 Hz', exact: true })).toHaveClass(/is-active/);
-  await expect(page.getByText('SYNCED', { exact: true })).toBeVisible();
   const id = await instance(page).inputValue();
   await page.goto('./?demo=1#/devices/mouse/' + id + '/device');
+  await expect(page.getByTestId('battery-status')).toContainText('电量未知');
+  await expect(page.getByTestId('battery-status')).toContainText('充电状态未知');
   await expect(
     page.getByRole('spinbutton', { name: 'Sleep timeout (seconds)', exact: true }),
-  ).toHaveValue('300');
-  await page.getByRole('checkbox', { name: 'Sleep timeout (seconds) never' }).check();
-  await expect(
-    page.getByRole('spinbutton', { name: 'Sleep timeout (seconds)', exact: true }),
-  ).toBeDisabled();
+  ).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'RELOAD DEVICE', exact: true })).toBeVisible();
 });
 

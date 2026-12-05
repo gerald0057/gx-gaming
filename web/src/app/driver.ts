@@ -87,7 +87,6 @@ export function createAppDriver(
     publishPresence();
   }
   let stopDiscovery = () => {};
-  let reportDiscoveryError: (message: string) => void = () => {};
   const manager = createDeviceManager<MouseConfiguration, MouseCapabilities>();
   const links = new Map<string, { client: GxClient; uids: Set<string> }>();
   const clients = new Set<GxClient>();
@@ -131,7 +130,11 @@ export function createAppDriver(
         await session.connect();
         if (session.getSnapshot().connectionState !== 'ready')
           throw new Error('Device connection was interrupted');
-        if (recovered && (recovered.dirty || recovered.conflicted)) {
+        if (
+          session.getSnapshot().configurationPersistence !== 'none' &&
+          recovered &&
+          (recovered.dirty || recovered.conflicted)
+        ) {
           session.restoreDraft(recovered.configuration);
           if (recovered.writeMode !== 'preview' || session.getSnapshot().previewSupported)
             session.setWriteMode(recovered.writeMode);
@@ -193,20 +196,6 @@ export function createAppDriver(
       }
       clients.add(client);
       try {
-        if (!existing)
-          client.subscribe((event) => {
-            // The client invalidates the old target map before publishing this event.
-            // Reopen only after that channel is closed, and verify the UIDs again.
-            if (event.command !== Command.TARGETS_CHANGED) return;
-            void (async () => {
-              await client.close();
-              await opening.get(device.id)?.catch(() => {});
-              if (!disposed && !manuallyClosed.has(device.id))
-                await connectDevice(device, settings);
-            })().catch((error) => {
-              if (!disposed) reportDiscoveryError(String(error));
-            });
-          });
         const definitions = await discoverGxMouseDefinitions(client, device, settings.controls);
         if (!definitions.length) {
           const info = await client.target(0).request(Command.GET_INFO, undefined);
@@ -238,7 +227,6 @@ export function createAppDriver(
     ) {
       if (initialized || disposed) return;
       initialized = true;
-      reportDiscoveryError = onError;
       reportPresence = onPresence;
       async function scan() {
         if (!host.supported || !host.authorizedDevices || disposed) return;
@@ -269,8 +257,13 @@ export function createAppDriver(
           if (!disposed) onError(error instanceof Error ? error.message : String(error));
         }
       }
-      stopDiscovery = host.onDevicesChanged?.(scan) ?? (() => {});
-      await scan();
+      // HID events can arrive while attach is publishing presence, before the
+      // previous opening promise has settled. Enumerate each event after the
+      // earlier scan finishes so reconnect cannot reuse that stale opening.
+      let scanTail = Promise.resolve();
+      const requestScan = () => (scanTail = scanTail.then(scan));
+      stopDiscovery = host.onDevicesChanged?.(requestScan) ?? (() => {});
+      await requestScan();
       if (options.demo !== false && !disposed) await loadDemo();
     },
     async pair(value: ConnectionSettings, mode: 'configure' | 'preview' = 'configure') {
@@ -310,6 +303,15 @@ export function createAppDriver(
         connected.push(...(uids.length ? uids : [device.id]));
       }
       return connected;
+    },
+    async rediscover(settings: ConnectionSettings) {
+      if (disposed || !host.authorizedDevices) return;
+      for (const device of await host.authorizedDevices()) {
+        if (matches(device, settings) && !manuallyClosed.has(device.id)) {
+          await links.get(device.id)?.client.close();
+          await connectDevice(device, settings);
+        }
+      }
     },
     async disconnect(uid: string) {
       await manager.remove(uid);

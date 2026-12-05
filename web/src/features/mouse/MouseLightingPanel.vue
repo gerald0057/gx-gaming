@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { allows } from './access';
 import type { MouseCapabilities, MouseLightingSettings } from '@gx-gaming/mouse-model';
 
 const props = defineProps<{
@@ -26,9 +27,12 @@ const eventChecked = (event: Event): boolean => (event.target as HTMLInputElemen
         <span class="mouse-panel__eyebrow">04 / RGB</span>
         <h3>One-zone lighting</h3>
       </div>
-      <p>{{ capabilities.rgbZoneCount }} ZONE · Hardware effect playback · Profile-aware state</p>
+      <p>{{ capabilities.rgbZoneCount }} ZONE · 本地输入示意 · Profile-aware state</p>
     </div>
 
+    <p v-if="!allows(capabilities, 'lighting', 0)" role="note">
+      未查询 · 本地测试输入，不是设备读回
+    </p>
     <div class="lighting-layout">
       <div class="lighting-preview" :style="{ '--preview-color': lighting.color }">
         <div class="lighting-preview__mouse">
@@ -42,7 +46,7 @@ const eventChecked = (event: Event): boolean => (event.target as HTMLInputElemen
           <span :class="{ 'is-on': lighting.enabled && lighting.effect !== 'off' }"></span>
         </div>
         <div>
-          <span class="mouse-card__label">LIVE PREVIEW</span>
+          <span class="mouse-card__label">LOCAL INPUT</span>
           <strong>{{ lighting.effect.toUpperCase() }}</strong>
           <small>{{ lighting.color.toUpperCase() }} · {{ lighting.brightness }}%</small>
         </div>
@@ -53,6 +57,7 @@ const eventChecked = (event: Event): boolean => (event.target as HTMLInputElemen
           LIGHTING ENABLED
           <input
             type="checkbox"
+            :disabled="!allows(capabilities, 'lighting', 1)"
             :checked="lighting.enabled"
             @change="update({ enabled: eventChecked($event) })"
           />
@@ -65,6 +70,7 @@ const eventChecked = (event: Event): boolean => (event.target as HTMLInputElemen
             class="mouse-button"
             :class="{ 'is-active': lighting.effect === effect }"
             type="button"
+            :disabled="!allows(capabilities, 'lighting', 2)"
             @click="update({ effect })"
           >
             {{ effect }}
@@ -78,11 +84,13 @@ const eventChecked = (event: Event): boolean => (event.target as HTMLInputElemen
               <input
                 id="lighting-color"
                 type="color"
+                :disabled="!allows(capabilities, 'lighting', 3)"
                 :value="lighting.color"
                 @change="update({ color: eventValue($event) })"
               />
               <input
                 type="text"
+                :disabled="!allows(capabilities, 'lighting', 3)"
                 :value="lighting.color"
                 @change="update({ color: eventValue($event) })"
               />
@@ -97,6 +105,7 @@ const eventChecked = (event: Event): boolean => (event.target as HTMLInputElemen
               type="range"
               min="0"
               max="100"
+              :disabled="!allows(capabilities, 'lighting', 4)"
               :value="lighting.brightness"
               @change="update({ brightness: eventNumber($event) })"
             />
@@ -110,6 +119,7 @@ const eventChecked = (event: Event): boolean => (event.target as HTMLInputElemen
               type="range"
               :min="capabilities.lightingSpeed?.min ?? 0"
               :max="capabilities.lightingSpeed?.max ?? 100"
+              :disabled="!allows(capabilities, 'lighting', 5)"
               :value="lighting.speed"
               @change="update({ speed: eventNumber($event) })"
             />
@@ -119,11 +129,13 @@ const eventChecked = (event: Event): boolean => (event.target as HTMLInputElemen
             <label for="lighting-idle">IDLE OFF TIMER</label>
             <select
               id="lighting-idle"
+              :disabled="!allows(capabilities, 'lighting', 6)"
               :value="lighting.idleTimeoutMinutes"
               @change="update({ idleTimeoutMinutes: eventNumber($event) })"
             >
               <option
                 v-if="![0, 1, 5, 10, 30].includes(lighting.idleTimeoutMinutes)"
+                :disabled="!allows(capabilities, 'lighting', 6)"
                 :value="lighting.idleTimeoutMinutes"
               >
                 {{ Math.round(lighting.idleTimeoutMinutes * 60) }} seconds

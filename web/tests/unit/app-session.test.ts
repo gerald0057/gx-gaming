@@ -60,19 +60,21 @@ describe('orbit session selection', () => {
       wrapper.getComponent(DeviceOrbit).vm.$emit('open', 'gx-mouse');
       await nextTick();
       await wrapper.get('select[aria-label="当前设备"]').setValue(b!.device.id);
-      await wrapper.get('select[aria-label="写入方式"]').setValue('preview');
-      await wrapper.get('input[aria-label="灵敏度数值"]').setValue('3200');
-      await vi.waitFor(() =>
-        expect(driver.manager.getSession(b!.device.uid)!.getSnapshot().dirty).toBe(true),
-      );
-      expect(driver.manager.getSession(a!.device.uid)!.getSnapshot().dirty).toBe(false);
       await wrapper
         .findAll('button')
-        .find((el) => el.text() === '保存到设备')!
+        .find((button) => button.text() === '3,200')!
         .trigger('click');
       await vi.waitFor(() =>
-        expect(driver.manager.getSession(b!.device.uid)!.getSnapshot().dirty).toBe(false),
+        expect(driver.manager.getSession(b!.device.uid)!.getSnapshot().saving).toBe(false),
       );
+      expect(
+        driver.manager.getSession(b!.device.uid)!.getSnapshot().configuration.profiles[0]!.settings
+          .activeCpiStage,
+      ).toBe(5);
+      expect(
+        driver.manager.getSession(a!.device.uid)!.getSnapshot().configuration.profiles[0]!.settings
+          .activeCpiStage,
+      ).toBe(1);
     } finally {
       wrapper.unmount();
     }
@@ -158,19 +160,19 @@ describe('orbit session selection', () => {
       await nextTick();
       expect(wrapper.get('#scene').attributes('data-device')).toBe('GX Headset');
       allowed = [...other, keyboard];
-      changed!();
+      await changed!();
       await vi.waitFor(() => expect(wrapper.get('#scene').attributes('data-device')).toBe('GX MK'));
       await wrapper.get('[aria-label="Show GX Mouse"]').trigger('click');
-      changed!();
+      await changed!();
       await nextTick();
       expect(wrapper.get('#scene').attributes('data-device')).toBe('GX Mouse');
       wrapper.getComponent(DeviceOrbit).vm.$emit('open', 'gx-mouse');
       await nextTick();
       allowed = [...other];
-      changed!();
+      await changed!();
       await nextTick();
       allowed.push(keyboard);
-      changed!();
+      await changed!();
       await nextTick();
       expect(wrapper.get('#studio-name').text()).toBe('GX Mouse');
       await wrapper.get('#back-orbit').trigger('click');
