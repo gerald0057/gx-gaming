@@ -21,7 +21,7 @@ export interface DeviceSession<T, C> {
   disconnect(): Promise<void>;
   updateConfiguration(value: T): Promise<void>;
   saveConfiguration(): Promise<void>;
-  resetConfiguration(): Promise<void>;
+  resetConfiguration(scope?: string): Promise<void>;
   refreshConfiguration(discardDraft?: boolean): Promise<void>;
   restoreDraft(value: T): void;
   setWriteMode(mode: ConfigurationWriteMode): void;
@@ -31,7 +31,11 @@ export function createDeviceSession<T, C>(
   definition: DeviceDefinition<T, C>,
   options: { writeMode?: ConfigurationWriteMode } = {},
 ): DeviceSession<T, C> {
+  const persistent = definition.configurationPersistence !== 'none';
   const state: DeviceSessionSnapshot<T, C> = {
+    configurationPersistence: persistent ? 'flash' : 'none',
+    status: {},
+    commandAcknowledged: false,
     device: structuredClone(definition.device),
     capabilities: structuredClone(definition.capabilities),
     configuration: definition.createDefaultConfiguration(),
@@ -50,6 +54,7 @@ export function createDeviceSession<T, C>(
     throw new Error('Preview is not supported by this device');
   const listeners = new Set<(snapshot: DeviceSessionSnapshot<T, C>) => void>();
   let generation = 0,
+    statusRevision = 0,
     pendingSaves = 0,
     activeOperations = 0;
   let tail: Promise<void> = Promise.resolve(),
@@ -59,14 +64,16 @@ export function createDeviceSession<T, C>(
     refreshing = false;
   let applied: T | null = null;
   let offDisconnect = () => {},
-    offConfiguration = () => {};
+    offConfiguration = () => {},
+    offStatus = () => {};
   const getSnapshot = () => structuredClone(state);
   const publish = () => {
     for (const listener of [...listeners]) notify(listener, getSnapshot());
   };
   const isDirty = () =>
-    state.deviceConfiguration === null ||
-    !definition.isConfigurationEqual(state.configuration, state.deviceConfiguration);
+    persistent &&
+    (state.deviceConfiguration === null ||
+      !definition.isConfigurationEqual(state.configuration, state.deviceConfiguration));
   const requireReady = () => {
     if (state.connectionState !== 'ready') throw new Error('Device is not connected');
     if (state.mode !== 'normal') throw new Error(`Device mode is ${state.mode}`);
@@ -101,24 +108,30 @@ export function createDeviceSession<T, C>(
       checkEpoch(epoch);
       const ram = await definition.configuration.read();
       checkEpoch(epoch);
-      const flash = await definition.configuration.read('flash');
+      const flash = persistent ? await definition.configuration.read('flash') : ram;
       checkEpoch(epoch);
       return { ram, flash };
     });
     checkEpoch(epoch);
     const external = applied !== null && !definition.isConfigurationEqual(applied, result.ram);
-    const keepDraft = !discardDraft && (state.dirty || state.conflicted);
+    const keepDraft =
+      !discardDraft && (state.dirty || state.conflicted || (!persistent && state.revision > 0));
     state.deviceConfiguration = structuredClone(result.flash);
     applied = structuredClone(result.ram);
     if (state.revision === revision && !keepDraft) {
       state.configuration = structuredClone(result.ram);
       state.conflicted = false;
       state.errorMessage = '';
-    } else if (external && keepDraft) {
+    } else if (persistent && external && keepDraft) {
       state.conflicted = true;
       state.errorMessage = new ConfigurationConflictError().message;
     }
     state.dirty = isDirty();
+    const statusAtRead = statusRevision;
+    const status = definition.readStatus ? await definition.readStatus() : {};
+    checkEpoch(epoch);
+    if (statusRevision === statusAtRead) state.status = status;
+    if (discardDraft && state.revision === revision) state.commandAcknowledged = false;
     publish();
   };
   const scheduleRefresh = () => {
@@ -161,21 +174,25 @@ export function createDeviceSession<T, C>(
     async connect() {
       if (maintenanceRunning) throw new Error('Maintenance operation is still running');
       const epoch = ++generation,
-        keepDraft = state.dirty && state.deviceConfiguration !== null,
+        keepDraft = persistent && state.dirty && state.deviceConfiguration !== null,
         writes = tail;
       state.connectionState = 'connecting';
+      state.commandAcknowledged = false;
       state.errorMessage = '';
       state.saving = false;
       pendingSaves = 0;
       activeOperations = 0;
       offDisconnect();
       offConfiguration();
+      offStatus();
       offDisconnect =
         definition.onDisconnect?.((error) => {
           ++generation;
           pendingSaves = activeOperations = 0;
           state.connectionState = 'disconnected';
           state.saving = false;
+          state.status = {};
+          state.commandAcknowledged = false;
           state.errorMessage = error.message;
           publish();
         }) ?? (() => {});
@@ -183,6 +200,13 @@ export function createDeviceSession<T, C>(
         definition.onConfigurationChanged?.(() => {
           refreshRequested = true;
           scheduleRefresh();
+        }) ?? (() => {});
+      offStatus =
+        definition.onStatusChanged?.((status) => {
+          if (generation !== epoch) return;
+          statusRevision++;
+          state.status = structuredClone(status);
+          publish();
         }) ?? (() => {});
       try {
         publish();
@@ -194,8 +218,12 @@ export function createDeviceSession<T, C>(
           if (generation !== epoch) return;
           const ram = await definition.configuration.read();
           if (generation !== epoch) return;
-          const stored = await definition.configuration.read('flash');
+          const stored = persistent ? await definition.configuration.read('flash') : ram;
           if (generation !== epoch) return;
+          const statusAtRead = statusRevision;
+          const status = definition.readStatus ? await definition.readStatus() : {};
+          if (generation !== epoch) return;
+          if (statusRevision === statusAtRead) state.status = status;
           applied = structuredClone(ram);
           state.deviceConfiguration = structuredClone(stored);
           if (!keepDraft) {
@@ -218,10 +246,13 @@ export function createDeviceSession<T, C>(
       ++generation;
       offDisconnect();
       offConfiguration();
-      offDisconnect = offConfiguration = () => {};
+      offStatus();
+      offDisconnect = offConfiguration = offStatus = () => {};
       pendingSaves = activeOperations = 0;
       refreshRequested = false;
       state.connectionState = 'disconnected';
+      state.status = {};
+      state.commandAcknowledged = false;
       state.saving = false;
       const closing = enqueueLifecycle(() => definition.disconnect());
       publish();
@@ -236,6 +267,7 @@ export function createDeviceSession<T, C>(
       publish();
     },
     restoreDraft(value) {
+      state.commandAcknowledged = false;
       // Restoring a previously validated session draft performs no I/O; validate again before applying it.
       state.configuration = structuredClone(value);
       state.revision++;
@@ -250,13 +282,17 @@ export function createDeviceSession<T, C>(
     refreshConfiguration: refresh,
     async updateConfiguration(value) {
       requireReady();
+      if (!persistent && state.conflicted)
+        throw new Error('Reload device before sending another command');
       definition.configuration.validate(value);
+      if (!persistent && definition.isConfigurationEqual(value, state.configuration)) return;
       const copy = structuredClone(value),
         base = structuredClone(state.configuration),
         epoch = generation,
         preview = state.writeMode === 'preview';
       if (preview && !state.previewSupported)
         throw new Error('Preview is not supported by this device');
+      state.commandAcknowledged = false;
       state.configuration = structuredClone(copy);
       const revision = ++state.revision;
       state.dirty = isDirty();
@@ -272,19 +308,24 @@ export function createDeviceSession<T, C>(
       }
       const writing = enqueue(async () => {
         checkEpoch(epoch);
-        if (state.conflicted) throw new ConfigurationConflictError();
+        if (state.conflicted)
+          throw persistent
+            ? new ConfigurationConflictError()
+            : new Error('Reload device before sending another command');
         try {
           await definition.configuration.apply(copy, { preview, base });
           checkEpoch(epoch);
           applied = structuredClone(copy);
           if (preview) return undefined;
+          if (!persistent) return await definition.configuration.read();
           const stored = await definition.configuration.read('flash');
           checkEpoch(epoch);
           if (!definition.isConfigurationEqual(copy, stored))
             throw new Error('Flash readback does not match the requested configuration');
           return stored;
         } catch (error) {
-          if (generation === epoch) {
+          if (!persistent && generation === epoch) state.conflicted = true;
+          if (generation === epoch && persistent) {
             try {
               const stored = await definition.configuration.read('flash');
               if (generation === epoch) {
@@ -303,8 +344,9 @@ export function createDeviceSession<T, C>(
         const stored = await writing;
         checkEpoch(epoch);
         if (stored !== undefined) {
+          if (!persistent && state.revision === revision) state.commandAcknowledged = true;
           state.deviceConfiguration = structuredClone(stored);
-          if (state.revision === revision) {
+          if (state.revision === revision && persistent) {
             state.configuration = structuredClone(stored);
             state.errorMessage = '';
           }
@@ -317,8 +359,9 @@ export function createDeviceSession<T, C>(
         finish(epoch, !preview);
       }
     },
-    async resetConfiguration() {
+    async resetConfiguration(scope) {
       requireReady();
+      state.commandAcknowledged = false;
       if (!definition.configuration.reset) throw new Error('Device reset is not supported');
       const epoch = generation,
         revision = ++state.revision,
@@ -330,9 +373,12 @@ export function createDeviceSession<T, C>(
       const resetting = enqueue(async () => {
         checkEpoch(epoch);
         try {
-          const value = await definition.configuration.reset!({ preview });
+          const value = await definition.configuration.reset!({
+            preview,
+            ...(scope === undefined ? {} : { scope }),
+          });
           checkEpoch(epoch);
-          const stored = await definition.configuration.read('flash');
+          const stored = persistent ? await definition.configuration.read('flash') : value;
           checkEpoch(epoch);
           if (!preview && !definition.isConfigurationEqual(value, stored))
             throw new Error('Flash readback does not match the reset configuration');
@@ -341,7 +387,7 @@ export function createDeviceSession<T, C>(
           if (generation === epoch && (error as { code?: unknown } | null)?.code === 6) {
             const ram = await definition.configuration.read();
             checkEpoch(epoch);
-            const flash = await definition.configuration.read('flash');
+            const flash = persistent ? await definition.configuration.read('flash') : ram;
             checkEpoch(epoch);
             applied = structuredClone(ram);
             state.deviceConfiguration = structuredClone(flash);
@@ -362,6 +408,7 @@ export function createDeviceSession<T, C>(
         state.deviceConfiguration = structuredClone(result.stored);
         if (state.revision === revision) {
           state.configuration = structuredClone(result.value);
+          state.commandAcknowledged = !persistent;
           state.conflicted = false;
         }
         state.dirty = isDirty();
@@ -374,6 +421,7 @@ export function createDeviceSession<T, C>(
     },
     async saveConfiguration() {
       requireReady();
+      if (!persistent) throw new Error('Persistent storage is unsupported');
       if (!state.dirty && !state.conflicted) return;
       if (state.saving) throw new Error('Save already in progress');
       const epoch = generation,

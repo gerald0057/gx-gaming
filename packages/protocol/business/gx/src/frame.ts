@@ -1,5 +1,5 @@
 import { integer } from './binary.js';
-export const Flag = { REQ: 1, RESP: 2, NOTIFY: 4, PREVIEW: 8 } as const;
+export const Flag = { REQ: 1, RESP: 2 } as const;
 export interface GxFrame {
   command: number;
   seq: number;
@@ -10,9 +10,7 @@ function validate(command: number, seq: number, flags: number) {
   integer(command, 0, 255);
   integer(seq, 0, 255);
   integer(flags, 0, 255);
-  if (![1, 2, 4].includes(flags & 7) || flags & 0xf0) throw new Error('Invalid protocol flags');
-  if (flags & 4 && (flags & 8 || seq !== 0))
-    throw new Error('Invalid notification flags or sequence');
+  if (flags !== Flag.REQ && flags !== Flag.RESP) throw new Error('Invalid protocol flags');
 }
 export function encodeFrame(frame: GxFrame): Uint8Array {
   validate(frame.command, frame.seq, frame.flags);

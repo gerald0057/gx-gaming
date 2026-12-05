@@ -25,6 +25,14 @@ export interface DeviceSummary {
   source?: 'demo' | 'hid';
 }
 
+export interface BatteryStatus {
+  percent: number | null;
+  charge: 'unknown' | 'discharging' | 'charging' | 'full';
+}
+export interface DeviceStatus {
+  battery?: BatteryStatus;
+}
+
 export type ConfigurationWriteMode = 'immediate' | 'preview';
 
 export type DeviceMode = 'normal' | 'preparing' | 'ota' | 'rf-test' | 'recovering';
@@ -38,6 +46,9 @@ export interface DeviceSessionSnapshot<TConfiguration, TCapabilities> extends De
   TCapabilities
 > {
   deviceConfiguration: TConfiguration | null;
+  configurationPersistence?: 'flash' | 'none';
+  commandAcknowledged?: boolean;
+  status?: DeviceStatus;
   connectionState: ConnectionState;
   mode: DeviceMode;
   dirty: boolean;
@@ -56,6 +67,9 @@ export interface DeviceDefinition<TConfiguration, TCapabilities> {
   isConfigurationEqual(left: TConfiguration, right: TConfiguration): boolean;
   createDefaultConfiguration(): TConfiguration;
   previewSupported?: boolean;
+  configurationPersistence?: 'flash' | 'none';
+  readStatus?(): Promise<DeviceStatus>;
+  onStatusChanged?(listener: (status: DeviceStatus) => void): () => void;
   onConfigurationChanged?(listener: () => void): () => void;
   onDisconnect?(listener: (error: Error) => void): () => void;
   connect(): Promise<void>;

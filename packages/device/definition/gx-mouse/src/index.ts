@@ -1,5 +1,5 @@
-import { createConfigurationService, ConfigurationConflictError } from '@gx-gaming/configuration';
-import type { DeviceDefinition, DeviceSummary } from '@gx-gaming/device-contracts';
+import { createConfigurationService } from '@gx-gaming/configuration';
+import type { DeviceDefinition, DeviceSummary, DeviceStatus } from '@gx-gaming/device-contracts';
 import {
   Command,
   Reader,
@@ -46,6 +46,12 @@ export interface GxUsbIdentity {
 }
 const uidText = (uid: Uint8Array) => [...uid].map((v) => v.toString(16).padStart(2, '0')).join('');
 const same = equalConfigurationValues;
+const batteryStatus = (data: { percent: number; charge: number }): DeviceStatus => ({
+  battery: {
+    percent: data.percent === 255 ? null : data.percent,
+    charge: (['unknown', 'discharging', 'charging', 'full'] as const)[data.charge]!,
+  },
+});
 const effects = ['off', 'static', 'breathing', 'spectrum', 'reactive'] as const;
 const actionKinds: Readonly<Partial<Record<MouseBindingAction, number>>> = {
   disabled: 0,
@@ -75,33 +81,41 @@ async function capability<F extends GxCapabilities['feature']>(
   return result as Extract<GxCapabilities, { feature: F }>;
 }
 async function capabilities(target: GxTarget, info: GxDeviceInfo, controls: MouseControls) {
-  const mouse = await capability(target, 1);
-  if (
-    !mouse.cpiStep ||
-    mouse.cpiMin > mouse.cpiMax ||
-    !mouse.maxStages ||
-    !mouse.rates.length ||
-    mouse.rates.some((n) => !n)
-  )
-    throw new Error('Invalid mouse capabilities');
+  const battery = feature(info.featureMask, 0) ? await capability(target, 0) : undefined;
+  const rate = feature(info.featureMask, 1) ? await capability(target, 1) : undefined;
+  const cpi = feature(info.featureMask, 2) ? await capability(target, 2) : undefined;
+  const profiles = feature(info.featureMask, 3) ? await capability(target, 3) : undefined;
+  const mouse = feature(info.featureMask, 4) ? await capability(target, 4) : undefined;
+  const macros = feature(info.featureMask, 5) ? await capability(target, 5) : undefined;
+  const lighting = feature(info.featureMask, 6) ? await capability(target, 6) : undefined;
+  const sensor = feature(info.featureMask, 7) ? await capability(target, 7) : undefined;
+  const presets = cpi?.values ?? [];
+  if (cpi && (!presets.length || presets.some((n) => !n))) throw new Error('Invalid CPI presets');
+  if (rate && (!rate.rates.length || rate.rates.some((n) => !n))) throw new Error('Invalid rates');
   const controlIds = Object.values(controls);
   if (
-    controlIds.length !== 5 ||
-    new Set(controlIds).size !== 5 ||
-    controlIds.some((n) => !Number.isInteger(n) || n < 0 || n >= mouse.controlCount)
+    mouse &&
+    (new Set(controlIds).size !== controlIds.length ||
+      controlIds.some((n) => !Number.isInteger(n) || n < 0 || n >= mouse.controlCount))
   )
     throw new Error('Configured control IDs do not match device capabilities');
-  const profiles = feature(info.featureMask, 2) ? await capability(target, 3) : undefined;
-  const macros = feature(info.featureMask, 3) ? await capability(target, 4) : undefined;
-  const lighting = feature(info.featureMask, 4) ? await capability(target, 5) : undefined;
-  const sensor = feature(info.featureMask, 5) ? await capability(target, 6) : undefined;
-  const power = feature(info.featureMask, 6) ? await capability(target, 7) : undefined;
+
   // The UI enumerates macro slots; larger products should provide their own paged model.
   if ((macros?.maxCount ?? 0) > 256)
     throw new Error('This mouse UI supports up to 256 macro slots');
   if (profiles && !profiles.maxProfiles) throw new Error('Invalid profile capacity');
   const value: MouseCapabilities = {
-    previewSupported: info.previewSupported,
+    access: {
+      battery: battery?.subMask ?? 0,
+      rate: rate?.subMask ?? 0,
+      cpi: cpi?.subMask ?? 0,
+      profiles: profiles?.subMask ?? 0,
+      buttons: mouse?.subMask ?? 0,
+      macros: macros?.subMask ?? 0,
+      lighting: lighting?.subMask ?? 0,
+      sensor: sensor?.subMask ?? 0,
+    },
+    previewSupported: false,
     profileNameMaxBytes: profiles?.maxNameBytes ?? 32,
     macroMaxDelayMs: macros?.maxDelayMs ?? 0,
     macroActionTypes: macros
@@ -111,18 +125,20 @@ async function capabilities(target: GxTarget, info: GxDeviceInfo, controls: Mous
       : [],
     profileManagement: Boolean(profiles),
     supportedActions: (Object.entries(actionKinds) as [MouseBindingAction, number][])
-      .filter(([, kind]) => feature(mouse.actionMask, kind))
+      .filter(([, kind]) => feature(mouse?.actionMask ?? 0, kind))
       .map(([name]) => name),
     cpi: {
-      min: mouse.cpiMin,
-      max: mouse.cpiMax,
-      step: mouse.cpiStep,
-      maxStages: mouse.maxStages,
-      independentAxes: mouse.independentXY,
+      editable: false,
+      presets,
+      min: presets.length ? Math.min(...presets) : 0,
+      max: Math.max(...presets, 0),
+      step: 1,
+      maxStages: presets.length,
+      independentAxes: false,
     },
-    reportRates: mouse.rates,
+    reportRates: rate?.rates ?? [],
     profileCount: profiles?.maxProfiles ?? 1,
-    buttonIds: Object.keys(controls) as MouseButtonId[],
+    buttonIds: mouse ? (Object.keys(controls) as MouseButtonId[]) : [],
     rgbZoneCount: lighting?.zones ?? 0,
     lightingEffects: lighting
       ? effects.filter((_, index) => feature(lighting.effectMask, index))
@@ -130,9 +146,9 @@ async function capabilities(target: GxTarget, info: GxDeviceInfo, controls: Mous
     lightingSpeed: { min: lighting?.speedMin ?? 0, max: lighting?.speedMax ?? 100 },
     sensor: {
       liftOffDistances: sensor?.lodValues.map((n) => n / 1000) ?? [],
-      motionSync: Boolean(sensor && feature(sensor.featureFlags, 1)),
-      angleSnapping: Boolean(sensor && feature(sensor.featureFlags, 2)),
-      rippleControl: Boolean(sensor && feature(sensor.featureFlags, 3)),
+      motionSync: Boolean(sensor && feature(sensor.subMask, 2)),
+      angleSnapping: Boolean(sensor && feature(sensor.subMask, 3)),
+      rippleControl: Boolean(sensor && feature(sensor.subMask, 4)),
       debounce: {
         min: sensor?.debounceMin ?? 0,
         max: sensor?.debounceMax ?? 0,
@@ -146,11 +162,15 @@ async function capabilities(target: GxTarget, info: GxDeviceInfo, controls: Mous
       repeatModes: macros ? repeatModes.filter((_, i) => feature(macros.repeatMask, i)) : [],
     },
     onboardStorageBytes: 0,
-    ...(power
-      ? { power: { wakeSources: power.wakeSources, timeoutMaxSeconds: power.timeoutMaxSeconds } }
-      : {}),
+    battery: Boolean(battery && battery.subMask & 3),
+    commandTestFeatures: [
+      ...(mouse?.actionMask ? ['buttons' as const] : []),
+      ...(macros ? ['macros' as const] : []),
+      ...(lighting ? ['lighting' as const] : []),
+      ...(sensor ? ['sensor' as const] : []),
+    ],
   };
-  return { value, mouse, profiles, macros, lighting, sensor, power };
+  return { value, mouse, profiles, macros, lighting, sensor };
 }
 
 async function createDefinition(
@@ -163,7 +183,7 @@ async function createDefinition(
   const target = client.target(targetId),
     controls = { ...suppliedControls };
   const version = await target.request(Command.GET_PROTOCOL_VERSION, undefined);
-  if (version.major !== 1 || version.minor !== 0)
+  if (version.major !== 3 || version.minor !== 0)
     throw new Error(`Unsupported GX protocol ${version.major}.${version.minor}`);
   const caps = await capabilities(target, info, controls);
   let generation = 0,
@@ -196,46 +216,34 @@ async function createDefinition(
   };
   const readProfile = async (
     id: number,
-    source: 0 | 1,
     requestTarget: GxTarget = target,
   ): Promise<MouseProfile> => {
-    const metadata = caps.profiles
-      ? await requestTarget.request(Command.GET_PROFILE, { source, profile: id })
-      : { profile: id, name: 'Default' };
+    const metadata =
+      caps.value.access!.profiles & 1
+        ? await requestTarget.request(Command.GET_PROFILE, { profile: id })
+        : { profile: id, name: 'Default' };
     if (metadata.profile !== id) throw new Error('Profile response mismatch');
     const settings = createDefaultProfileSettings(caps.value);
-    settings.reportRate = (
-      await requestTarget.request(Command.GET_RATE, { source, profile: id })
-    ).hz;
-    const cpi = await requestTarget.request(Command.GET_CPI_STATE, { source, profile: id });
-    if (!cpi.count || cpi.count > caps.value.cpi.maxStages || cpi.active >= cpi.count)
-      throw new Error('Invalid CPI state');
-    settings.cpiStages = [];
-    for (let index = 0; index < cpi.count; index++) {
-      const stage = await requestTarget.request(Command.GET_CPI_STAGE, {
-        source,
-        profile: id,
-        index,
-      });
-      if (stage.index !== index) throw new Error('CPI index mismatch');
-      settings.cpiStages.push({ id: index + 1, enabled: stage.enabled, x: stage.x, y: stage.y });
+    if (caps.value.access!.rate & 1)
+      settings.reportRate = (await requestTarget.request(Command.GET_RATE, { profile: id })).hz;
+    if (caps.value.access!.cpi & 1) {
+      const cpi = await requestTarget.request(Command.GET_CPI_STATE, { profile: id });
+      if (cpi.active >= caps.value.cpi.maxStages) throw new Error('Invalid CPI state');
+      settings.activeCpiStage = cpi.active + 1;
     }
-    settings.activeCpiStage = cpi.active + 1;
-    settings.linkCpiAxes = cpi.linkXY;
-    settings.buttons = [];
-    for (const buttonId of caps.value.buttonIds)
+    if (caps.value.access!.buttons & 1) settings.buttons = [];
+    for (const buttonId of caps.value.access!.buttons & 1 ? caps.value.buttonIds : [])
       settings.buttons.push(
         bindingFromWire(
           buttonId,
           await requestTarget.request(Command.GET_BUTTON, {
-            source,
             profile: id,
             control: controls[buttonId],
           }),
         ),
       );
-    if (caps.sensor) {
-      const sensor = await requestTarget.request(Command.GET_SENSOR, { source, profile: id });
+    if (caps.sensor && caps.sensor.subMask & 1) {
+      const sensor = await requestTarget.request(Command.GET_SENSOR, { profile: id });
       settings.sensor = {
         liftOffDistance: sensor.lodUm / 1000,
         motionSync: feature(sensor.flags, 0),
@@ -244,9 +252,9 @@ async function createDefinition(
         debounceMs: sensor.debounceMs,
       };
     }
-    if (caps.lighting && caps.lighting.zones)
+    if (caps.lighting && caps.lighting.zones && caps.lighting.subMask & 1)
       settings.lighting = lightingFromWire(
-        await requestTarget.request(Command.GET_LIGHTING, { source, profile: id, zone: 0 }),
+        await requestTarget.request(Command.GET_LIGHTING, { profile: id, zone: 0 }),
       );
     return { id: `profile-${id}`, name: metadata.name, settings };
   };
@@ -254,13 +262,13 @@ async function createDefinition(
     storage: 'ram' | 'flash' = 'ram',
     requestTarget: GxTarget = target,
   ): Promise<MouseConfiguration> => {
-    const source = storage === 'flash' ? 1 : 0;
+    if (storage === 'flash') throw new Error('Persistent Flash storage is unsupported');
     const state = await requestTarget.request(Command.GET_STATE, undefined);
-    const active = source ? state.storedActiveProfile : state.activeProfile;
+    const active = state.activeProfile;
     const ids: number[] = [];
-    if (caps.profiles) {
+    if (caps.profiles && caps.profiles.subMask & 1) {
       for (let startIndex = 0; startIndex <= caps.profiles.maxProfiles;) {
-        const page = await requestTarget.request(Command.LIST_PROFILES, { source, startIndex });
+        const page = await requestTarget.request(Command.LIST_PROFILES, { startIndex });
         if (!page.length) break;
         for (const id of page) {
           if (ids.includes(id) || ids.length >= caps.profiles.maxProfiles)
@@ -272,12 +280,16 @@ async function createDefinition(
     } else ids.push(active);
     if (!active || !ids.includes(active)) throw new Error('Device active profile was not found');
     const profiles: MouseProfile[] = [];
-    for (const id of ids) profiles.push(await readProfile(id, source, requestTarget));
+    for (const id of ids) profiles.push(await readProfile(id, requestTarget));
     const macros: MouseMacro[] = [];
-    for (let id = 0; id < (caps.macros?.maxCount ?? 0); id++) {
+    for (
+      let id = 0;
+      id < (caps.value.access!.macros & 1 ? (caps.macros?.maxCount ?? 0) : 0);
+      id++
+    ) {
       let metadata;
       try {
-        metadata = await requestTarget.request(Command.GET_MACRO_INFO, { source, id });
+        metadata = await requestTarget.request(Command.GET_MACRO_INFO, { id });
       } catch (error) {
         if (error instanceof GxDeviceError && error.code === 8) continue;
         throw error;
@@ -287,7 +299,6 @@ async function createDefinition(
       const data = new Uint8Array(metadata.actionCount * 12);
       for (let offset = 0; offset < data.length;) {
         const chunk = await requestTarget.request(Command.MACRO_READ, {
-          source,
           id,
           offset,
           dataLength: Math.min(54, data.length - offset),
@@ -314,7 +325,6 @@ async function createDefinition(
       activeProfileId: `profile-${active}`,
       profiles,
       macros,
-      ...(caps.power ? { power: await requestTarget.request(Command.GET_POWER, { source }) } : {}),
     };
     validateMouseConfiguration(configuration, caps.value);
     return configuration;
@@ -363,8 +373,10 @@ async function createDefinition(
           throw new Error('Linked CPI axes must match');
       for (const binding of p.settings.buttons) {
         const action = bindingToWire(binding);
-        if (!feature(caps.mouse.actionMask, action.kind))
+        if (!feature(caps.mouse?.actionMask ?? 0, action.kind))
           throw new Error('Device does not support this binding');
+        if (action.kind === 8 && !caps.value.cpi.presets?.includes(action.arg0))
+          throw new Error('CPI hold must use a fixed preset');
         if (
           action.kind === 7 &&
           !value.profiles.some((item) => numericId(item.id, 'profile') === action.arg0)
@@ -376,12 +388,6 @@ async function createDefinition(
           action,
         });
       }
-      if (caps.lighting)
-        encodeRequest(Command.SET_LIGHTING, 0, targetId, {
-          profile,
-          zone: 0,
-          lighting: lightingToWire(p.settings.lighting),
-        });
     }
   };
   const apply = async (
@@ -390,16 +396,26 @@ async function createDefinition(
   ) => {
     validate(value);
     const preview = options.preview ?? false;
-    if (preview && !info.previewSupported) throw new Error('Device does not support preview');
+    if (preview) throw new Error('Device does not support preview');
     const scoped = operationTarget();
     const send: GxTarget['request'] = scoped.request;
-    const before = await read('ram', scoped);
-    if (options.base && !same(semantic(before), semantic(options.base)))
-      throw new ConfigurationConflictError();
+    const before = options.base ?? (await read('ram', scoped));
     const operations: (() => Promise<unknown>)[] = [];
-    const add = <C extends GxCommand>(command: C, args: GxRequest<C>, usePreview = preview) => {
-      encodeRequest(command, 0, targetId, args, usePreview);
-      operations.push(() => send(command, args, { preview: usePreview }));
+    const add = <C extends GxCommand>(command: C, args: GxRequest<C>) => {
+      const permission: Record<number, [number, number]> = {
+        0x22: [caps.value.access!.profiles, 1],
+        0x23: [caps.value.access!.profiles, 2],
+        0x24: [caps.value.access!.profiles, 3],
+        0x25: [caps.value.access!.profiles, 4],
+        0x31: [caps.value.access!.rate, 1],
+        0x33: [caps.value.access!.cpi, 1],
+        0x37: [caps.value.access!.buttons, 1],
+        0x45: [caps.value.access!.macros, 2],
+      };
+      const required = permission[command];
+      if (required && !feature(required[0], required[1])) throw new Error('Unsupported operation');
+      encodeRequest(command, 0, targetId, args);
+      operations.push(() => send(command, args));
     };
     const removed = before.profiles.filter((p) => !value.profiles.some((n) => n.id === p.id));
     const created = value.profiles.filter((p) => !before.profiles.some((old) => old.id === p.id));
@@ -440,6 +456,7 @@ async function createDefinition(
         )
       )
         continue;
+      if (!(caps.value.access!.macros & 2)) throw new Error('Macro upload unsupported');
       const id = numericId(macro.id, 'macro');
       const metadata = {
         id,
@@ -459,7 +476,7 @@ async function createDefinition(
             if (ack.nextOffset !== offset + chunk.length)
               throw new Error('Macro upload offset mismatch');
           }
-          await send(Command.MACRO_END, { id }, { preview });
+          await send(Command.MACRO_END, { id });
           activeUpload = undefined;
         } finally {
           await abortUpload();
@@ -469,75 +486,25 @@ async function createDefinition(
     for (const p of value.profiles) {
       const id = numericId(p.id, 'profile'),
         old = before.profiles.find((item) => item.id === p.id),
-        s = p.settings;
+        s = p.settings,
+        previousSettings = old?.settings ?? createDefaultProfileSettings(caps.value);
+      if (old && !caps.sensor && !same(s.sensor, old.settings.sensor))
+        throw new Error('Sensor unsupported');
+      if (old && !caps.lighting && !same(s.lighting, old.settings.lighting))
+        throw new Error('Lighting unsupported');
       if (!old) add(Command.CREATE_PROFILE, { profile: id, name: p.name });
       else if (p.name !== old.name) add(Command.RENAME_PROFILE, { profile: id, name: p.name });
-      if (!old || old.settings.reportRate !== s.reportRate)
+      if ((old || caps.value.access!.rate & 2) && previousSettings.reportRate !== s.reportRate)
         add(Command.SET_RATE, { profile: id, hz: s.reportRate });
       if (
-        !old ||
-        !same(
-          [s.cpiStages, s.activeCpiStage, s.linkCpiAxes],
-          [old.settings.cpiStages, old.settings.activeCpiStage, old.settings.linkCpiAxes],
-        )
-      ) {
-        const active = s.cpiStages.findIndex((stage) => stage.id === s.activeCpiStage);
-        for (let index = 0; index < s.cpiStages.length; index++)
-          encodeRequest(
-            Command.SET_CPI_STAGE,
-            0,
-            targetId,
-            { profile: id, stage: { ...s.cpiStages[index]!, index } },
-            preview,
-          );
-        operations.push(async () => {
-          let current = await send(Command.GET_CPI_STATE, { source: 0, profile: id });
-          const stages = old
-            ? old.settings.cpiStages.map((stage, index) => ({
-                index,
-                enabled: stage.enabled,
-                x: stage.x,
-                y: stage.y,
-              }))
-            : [];
-          if (!old)
-            for (let index = 0; index < current.count; index++)
-              stages.push(await send(Command.GET_CPI_STAGE, { source: 0, profile: id, index }));
-          const setState = async (count: number, selected: number, linkXY: boolean) => {
-            if (current.count === count && current.active === selected && current.linkXY === linkXY)
-              return;
-            await send(
-              Command.SET_CPI_STATE,
-              { profile: id, count, active: selected, linkXY },
-              { preview },
-            );
-            current = { count, active: selected, linkXY };
-            if (linkXY)
-              stages.forEach((stage) => {
-                stage.y = stage.x;
-              });
-          };
-          if (current.count < s.cpiStages.length || (current.linkXY && !s.linkCpiAxes))
-            await setState(
-              Math.max(current.count, s.cpiStages.length),
-              current.active,
-              s.linkCpiAxes,
-            );
-          const setStage = async (index: number) => {
-            const value = s.cpiStages[index]!;
-            const stage = { index, enabled: value.enabled, x: value.x, y: value.y };
-            if (!same(stage, stages[index])) {
-              await send(Command.SET_CPI_STAGE, { profile: id, stage }, { preview });
-              stages[index] = stage;
-            }
-          };
-          await setStage(active);
-          await setState(s.cpiStages.length, active, s.linkCpiAxes);
-          for (let index = 0; index < s.cpiStages.length; index++)
-            if (index !== active) await setStage(index);
+        (old || caps.value.access!.cpi & 2) &&
+        previousSettings.activeCpiStage !== s.activeCpiStage
+      )
+        add(Command.SET_CPI_STATE, {
+          profile: id,
+          active: s.cpiStages.findIndex((stage) => stage.id === s.activeCpiStage),
         });
-      }
-      const changedBindings = s.buttons.filter(
+      const changedBindings = (old ? s.buttons : []).filter(
         (binding) =>
           !same(
             bindingToWire(binding),
@@ -555,20 +522,65 @@ async function createDefinition(
           control: controls[binding.buttonId],
           action: bindingToWire(binding),
         });
-      if (caps.sensor && (!old || !same(s.sensor, old.settings.sensor)))
+      if (caps.sensor && old && !same(s.sensor, old.settings.sensor)) {
+        const previous = old?.settings.sensor;
+        const fields = [
+          'liftOffDistance',
+          'motionSync',
+          'angleSnapping',
+          'rippleControl',
+          'debounceMs',
+        ] as const;
+        const mask = fields.reduce(
+          (bits, key, i) =>
+            bits | (!previous || s.sensor[key] !== previous[key] ? 1 << (i + 1) : 0),
+          0,
+        );
+        if (mask & ~caps.sensor.subMask) throw new Error('Unsupported sensor field');
         add(Command.SET_SENSOR, {
           profile: id,
+          writeMask: mask,
           sensor: {
-            lodUm: Math.round(s.sensor.liftOffDistance * 1000),
+            lodUm: mask & 2 ? Math.round(s.sensor.liftOffDistance * 1000) : 0,
             flags:
-              Number(s.sensor.motionSync) |
-              (Number(s.sensor.angleSnapping) << 1) |
-              (Number(s.sensor.rippleControl) << 2),
-            debounceMs: s.sensor.debounceMs,
+              (mask & 4 ? Number(s.sensor.motionSync) : 0) |
+              (mask & 8 ? Number(s.sensor.angleSnapping) << 1 : 0) |
+              (mask & 16 ? Number(s.sensor.rippleControl) << 2 : 0),
+            debounceMs: mask & 32 ? s.sensor.debounceMs : 0,
           },
         });
-      if (caps.lighting?.zones && (!old || !same(s.lighting, old.settings.lighting)))
-        add(Command.SET_LIGHTING, { profile: id, zone: 0, lighting: lightingToWire(s.lighting) });
+      }
+      if (caps.lighting?.zones && old && !same(s.lighting, old.settings.lighting)) {
+        const current = lightingToWire(s.lighting),
+          previous = old ? lightingToWire(old.settings.lighting) : undefined;
+        let mask = 0;
+        const lighting = {
+          enabled: false,
+          effect: 0,
+          red: 0,
+          green: 0,
+          blue: 0,
+          brightness: 0,
+          speed: 0,
+          idleSeconds: 0,
+        };
+        const groups = [
+          ['enabled'],
+          ['effect'],
+          ['red', 'green', 'blue'],
+          ['brightness'],
+          ['speed'],
+          ['idleSeconds'],
+        ] as const;
+        groups.forEach((keys, i) => {
+          if (!previous || keys.some((key) => current[key] !== previous[key])) {
+            mask |= 1 << (i + 1);
+            for (const key of keys) Object.assign(lighting, { [key]: current[key] });
+          }
+        });
+        if (mask & ~caps.lighting.subMask) throw new Error('Unsupported lighting field');
+        if (mask) add(Command.SET_LIGHTING, { profile: id, zone: 0, writeMask: mask, lighting });
+      }
     }
     if (value.activeProfileId !== before.activeProfileId)
       add(Command.SELECT_PROFILE, { profile: numericId(value.activeProfileId, 'profile') });
@@ -578,11 +590,7 @@ async function createDefinition(
     for (const macro of before.macros)
       if (!value.macros.some((m) => m.id === macro.id))
         add(Command.MACRO_DELETE, { id: numericId(macro.id, 'macro') });
-    if (caps.power && value.power && !same(value.power, before.power))
-      add(Command.SET_POWER, value.power);
     for (const operation of operations) await operation();
-    if (!preview && !operations.length && (await send(Command.GET_STATE, undefined)).dirty)
-      await send(Command.SYNC_FLASH, undefined);
   };
   const semantic = (value: MouseConfiguration) => ({
     active: value.activeProfileId,
@@ -616,22 +624,22 @@ async function createDefinition(
         data: [...macroToWire(macro)],
       }))
       .sort((a, b) => a.id.localeCompare(b.id)),
-    power: value.power,
   });
   const configuration = createConfigurationService(
     {
       read,
       apply,
       async reset(options) {
+        if (options?.preview) throw new Error('Device does not support preview');
         const scoped = operationTarget();
-        await scoped.request(Command.RESET_DEFAULTS, { profile: 0 }, options);
+        if (!(caps.value.access!.profiles & 32)) throw new Error('Reset unsupported');
+        await scoped.request(Command.RESET_DEFAULTS, {
+          profile: options?.scope === undefined ? 0 : numericId(options.scope, 'profile'),
+        });
         return read('ram', scoped);
       },
-      async commit(value) {
-        await apply(value, { preview: info.previewSupported });
-        const scoped = operationTarget();
-        await scoped.request(Command.SYNC_FLASH, undefined);
-        return read('flash', scoped);
+      async commit() {
+        throw new Error('Persistent storage is unsupported');
       },
     },
     validate,
@@ -659,15 +667,19 @@ async function createDefinition(
     device,
     capabilities: caps.value,
     configuration,
+    configurationPersistence: 'none',
+    readStatus: async () =>
+      caps.value.battery
+        ? batteryStatus(await operationTarget().request(Command.GET_BATTERY, undefined))
+        : {},
     isConfigurationEqual: (a, b) => same(semantic(a), semantic(b)),
-    previewSupported: info.previewSupported,
+    previewSupported: false,
     createDefaultConfiguration: () => createDefaultConfiguration(caps.value),
     async connect() {
       connected = true;
       generation++;
       try {
-        const state = await operationTarget().request(Command.GET_STATE, undefined);
-        if (state.state !== 0) throw new Error('Device is not in normal configuration mode');
+        await operationTarget().request(Command.GET_STATE, undefined);
       } catch (error) {
         connected = false;
         generation++;
@@ -679,10 +691,6 @@ async function createDefinition(
       generation++;
       await abortUpload();
     },
-    onConfigurationChanged: (listener: () => void) =>
-      client.subscribe((event) => {
-        if (event.command === Command.CONFIG_CHANGED && event.target === targetId) listener();
-      }),
     onDisconnect: (listener: (error: Error) => void) => client.onDisconnect(listener),
   };
 }
@@ -694,11 +702,11 @@ export async function discoverGxMouseDefinitions(
 ): Promise<DeviceDefinition<MouseConfiguration, MouseCapabilities>[]> {
   const local = client.target(0);
   const version = await local.request(Command.GET_PROTOCOL_VERSION, undefined);
-  if (version.major !== 1 || version.minor !== 0)
+  if (version.major !== 3 || version.minor !== 0)
     throw new Error(`Unsupported GX protocol ${version.major}.${version.minor}`);
   const info = await local.request(Command.GET_INFO, undefined);
   const targets: { id: number; info: GxDeviceInfo }[] = [];
-  if (info.kind === 1 && feature(info.featureMask, 0)) targets.push({ id: 0, info });
+  if (info.kind === 1) targets.push({ id: 0, info });
   if (info.kind === 3) {
     const seen = new Set<number>();
     for (let startIndex = 0; startIndex < 255;) {

@@ -126,23 +126,6 @@ export function validateMouseConfiguration(
     }
   }
 
-  requireValue(
-    !capabilities.power || config.power !== undefined,
-    'Power configuration is required',
-  );
-  if (config.power !== undefined) {
-    requireValue(capabilities.power, 'Power configuration unsupported');
-    const power = record(config.power, 'power');
-    for (const key of ['idleSeconds', 'sleepSeconds', 'ledOffSeconds'])
-      if (power[key] !== 0xffffffff)
-        integer(power[key], 0, capabilities.power.timeoutMaxSeconds, key);
-    integer(power.wakeSources, 0, 0xffffffff, 'wake sources');
-    requireValue(
-      ((power.wakeSources as number) & ~capabilities.power.wakeSources) === 0,
-      'Unsupported wake sources',
-    );
-  }
-
   for (const item of profiles) {
     const profile = record(item, 'profile');
     requireValue(
@@ -157,9 +140,26 @@ export function validateMouseConfiguration(
     const settings = record(profile.settings, 'profile settings');
     const stages = array(settings.cpiStages, 'CPI stages');
     requireValue(
-      stages.length > 0 && stages.length <= capabilities.cpi.maxStages,
+      (stages.length > 0 || capabilities.access?.cpi === 0) &&
+        stages.length <= capabilities.cpi.maxStages,
       'Invalid CPI stage count',
     );
+    if (capabilities.cpi.editable === false) {
+      requireValue(
+        stages.length === capabilities.cpi.presets?.length,
+        'Fixed CPI preset count cannot change',
+      );
+      stages.forEach((item, index) => {
+        const preset = record(item, 'CPI preset');
+        requireValue(
+          preset.id === index + 1 &&
+            preset.enabled === true &&
+            preset.x === capabilities.cpi.presets![index] &&
+            preset.y === preset.x,
+          'Fixed CPI presets cannot be edited',
+        );
+      });
+    }
     const stageIds = new Set<number>();
     let activeEnabled = false;
     for (const item of stages) {
@@ -176,14 +176,18 @@ export function validateMouseConfiguration(
       );
       if (stage.id === settings.activeCpiStage && stage.enabled) activeEnabled = true;
     }
-    requireValue(activeEnabled, 'Invalid active CPI stage');
+    requireValue(
+      activeEnabled || (capabilities.access?.cpi === 0 && settings.activeCpiStage === 0),
+      'Invalid active CPI stage',
+    );
     requireValue(
       typeof settings.linkCpiAxes === 'boolean' &&
         (capabilities.cpi.independentAxes || settings.linkCpiAxes),
       'Invalid CPI axis link',
     );
     requireValue(
-      capabilities.reportRates.some((rate) => rate === settings.reportRate),
+      (capabilities.access?.rate === 0 && settings.reportRate === 0) ||
+        capabilities.reportRates.some((rate) => rate === settings.reportRate),
       'Unsupported report rate',
     );
     const sensor = record(settings.sensor, 'sensor settings');
@@ -195,7 +199,8 @@ export function validateMouseConfiguration(
       'Invalid lift-off distance',
     );
     requireValue(
-      capabilities.sensor.liftOffDistances.length === 0 ||
+      (capabilities.access !== undefined && !(capabilities.access.sensor & 2)) ||
+        capabilities.sensor.liftOffDistances.length === 0 ||
         capabilities.sensor.liftOffDistances.some((value) => value === sensor.liftOffDistance),
       'Invalid lift-off distance',
     );
@@ -206,7 +211,8 @@ export function validateMouseConfiguration(
       );
     }
     const debounce = capabilities.sensor.debounce;
-    integer(sensor.debounceMs, debounce.min, debounce.max, 'debounce', debounce.step);
+    if (capabilities.access === undefined || capabilities.access.sensor & 32)
+      integer(sensor.debounceMs, debounce.min, debounce.max, 'debounce', debounce.step);
     const buttons = array(settings.buttons, 'button bindings');
     requireValue(buttons.length === capabilities.buttonIds.length, 'Invalid button count');
     const buttonIds = new Set<unknown>();
@@ -242,14 +248,20 @@ export function validateMouseConfiguration(
       )
         hasPrimary = true;
     }
-    requireValue(hasPrimary, 'At least one primary click binding is required');
+    requireValue(
+      hasPrimary || capabilities.access?.buttons === 0,
+      'At least one primary click binding is required',
+    );
     const lighting = record(settings.lighting, 'lighting');
     requireValue(
       typeof lighting.enabled === 'boolean' && typeof lighting.profileLinked === 'boolean',
       'Invalid lighting state',
     );
     requireValue(
-      (capabilities.rgbZoneCount === 0 && !lighting.enabled && lighting.effect === 'off') ||
+      (capabilities.access !== undefined &&
+        !(capabilities.access.lighting & 4) &&
+        lighting.effect === 'off') ||
+        (capabilities.rgbZoneCount === 0 && !lighting.enabled && lighting.effect === 'off') ||
         capabilities.lightingEffects.some((effect) => effect === lighting.effect),
       'Unsupported lighting effect',
     );
@@ -258,12 +270,13 @@ export function validateMouseConfiguration(
       'Invalid lighting color',
     );
     integer(lighting.brightness, 0, 100, 'brightness');
-    integer(
-      lighting.speed,
-      capabilities.lightingSpeed?.min ?? 0,
-      capabilities.lightingSpeed?.max ?? 100,
-      'lighting speed',
-    );
+    if (capabilities.access === undefined || capabilities.access.lighting & 32)
+      integer(
+        lighting.speed,
+        capabilities.lightingSpeed?.min ?? 0,
+        capabilities.lightingSpeed?.max ?? 100,
+        'lighting speed',
+      );
     requireValue(
       typeof lighting.idleTimeoutMinutes === 'number' &&
         Number.isFinite(lighting.idleTimeoutMinutes) &&
