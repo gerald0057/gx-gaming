@@ -1,5 +1,7 @@
 # GX-Gaming Layered Refactor Implementation Plan
 
+> 历史记录，保留当时方案和验证事实；不作为当前开发规范。现行协议见[GX HID 3.0](../../protocol/hid-protocol-v3.md)，保存／预览、通知及能力定义以现行文档为准。
+
 > **For agentic workers:** Use superpowers:executing-plans in this chat. The user authorized a new `codex/` branch in the current checkout, permits replacing internal APIs, and requires stopping for unresolved product or firmware decisions.
 
 **Goal:** Move the existing configurator onto independently consumable TypeScript modules with explicit dependencies, generic device sessions, and a thin Vue binding.

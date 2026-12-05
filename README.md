@@ -5,13 +5,13 @@
 ## 当前状态
 
 - 已实现固定64B的A5上位机协议、全部分组命令编解码、按物理链路排队、设备发现和payload目标路由。
-- 鼠标页面支持默认立即写入、RAM预览、同步Flash、Profile、宏、灯效、Sensor和电源超时；以Flash读回确认保存。
+- GX HID 3.0：Profile、回报率和固定CPI选择保留当前RAM状态；改键、宏、灯效、Sensor仅打印应答，GET返回固定测试值。只读电量独立于配置；06电量通知已文档预留，当前固件不发送、SDK接收未实现；最新规范为全部SET仅RAM预览、10独立保存Flash（尚未实现）；无Power超时、PREVIEW标志或Flash快照读回。
 - 正式首页采用设备轮盘，鼠标配置通过独立UID会话接入。点击“连接设备”中的“体验演示设备”或访问 `?demo=1` 可加载两台经过同一HID协议链路的模拟鼠标。
 - 配对设置可修改VID/PID、usagePage/usage和五个按键的control编号，并保存到当前浏览器。默认值来自gx83xx_sdk的mouse_demo及板级定义。
-- 设备重连保留未保存草稿；目标列表变化会关闭旧路由，重新核对UID。外部配置变化与本地草稿冲突时，需要明确保存或重新读取。
-- OTA/RF保留原协议，当前仍为独立接口，页面尚未启用。真实设备需实现已确认的A5协议，本轮未修改或烧录固件。
-- 已完成A700:1000接收器的只读版本握手、身份读取和目标枚举。仅连接dongle时保留链路并等待鼠标上线；已授权设备通过HID适配器的变更通知重新发现。鼠标配置尚未进行真实硬件验证。
-- 四款设备使用独立三维资产；GX MK与离线鼠标提供浏览器本地预览，音频设备保留概念展示。真实鼠标支持常用设置与完整配置面板，预览状态和设备保存状态分别展示。
+- 按UID隔离设备和本地测试输入。重新读取／重连恢复设备报告值，不重放测试输入；目标变化先关闭旧路由并重新核对UID。
+- OTA/RF保留原协议和独立接口，页面尚未启用。3.0需配套固件；本轮先进行native C/TS和浏览器联合验证，不烧录或操作真实设备。
+- 已完成A700:1000接收器的只读版本握手、身份读取和目标枚举。仅连接dongle时保留链路并等待鼠标上线；已授权设备通过HID适配器的变更通知重新发现。旧1.0已完成鼠标USB通信测试，不能作为3.0实机验证证据。
+- 四款设备使用独立三维资产；GX MK与离线鼠标提供浏览器本地预览，音频设备保留概念展示。真实鼠标支持常用设置与完整配置面板，本地测试输入与设备报告值分开展示。
 
 ## 分层
 
@@ -49,9 +49,9 @@ npm run build
 npm run test:e2e
 ```
 
-`test:unit` 包含 Node 环境 SDK 测试和 Vue 组件测试。`verify:packages` 将 SDK 包打包到临时目录，在仓库外离线安装，并用仅 ES2022 的 TypeScript 配置及 Node 验证读取/编辑/保存流程，不安装 Vue。
+`test:unit` 包含 Node 环境 SDK 测试和 Vue 组件测试。`verify:packages` 将 SDK 包打包到临时目录，在仓库外离线安装，并用仅 ES2022 的 TypeScript 配置及 Node 验证发现／固定CPI／RAM配置流程，不安装 Vue。
 
-生产产物为 `web/dist/`，可静态部署。GitLab/GitHub 流水线使用根目录锁文件；本轮未执行远端发布。滑块在完成一次操作后提交，避免拖动过程反复写Flash。
+生产产物为 `web/dist/`，可静态部署。GitLab/GitHub 流水线使用根目录锁文件；本轮未执行远端发布。滑块在完成一次操作后提交，避免拖动过程反复发送命令。
 
 ## 模块使用
 
@@ -59,4 +59,4 @@ npm run test:e2e
 
 `npm run check:boundaries` 检查生产源码中的静态/动态/类型导入、声明依赖、公开入口、向上依赖和依赖环。新增或移动包时同步更新根 workspaces、TypeScript references 和包的 `gxLayer`。
 
-[Web 说明](web/README.md) · [HID Protocol v1](docs/protocol/hid-protocol-v1.md) · [HID/协议边界](docs/architecture/usb-protocol.md) · [公版协议方案](docs/superpowers/specs/2026-12-02-public-driver-protocol-design.md) · [开发环境](docs/development/environment.md)
+[Web 说明](web/README.md) · [HID Protocol 3.0](docs/protocol/hid-protocol-v3.md) · [HID/协议边界](docs/architecture/usb-protocol.md) · [联合联调契约](docs/protocol/mouse-usb-loopback-contract.md) · [开发环境](docs/development/environment.md)

@@ -1,5 +1,7 @@
 # GX Host Driver Implementation Plan
 
+> 历史方案。当前执行范围以[GX HID 3.0](../../protocol/hid-protocol-v3.md)为准；下文保存／预览及完整电源配置不属于当前接入。
+
 > **For agentic workers:** Use superpowers:executing-plans in this session. Track progress below and in the plan's local ledger. The user approved the protocol and authorized development; continue in the current codex branch as previously requested.
 
 **Goal:** Implement the confirmed A5 protocol on the host, exercise it through simulated HID firmware, and connect mouse configuration and explicit WebHID pairing to the existing UI.
@@ -8,7 +10,7 @@
 
 **Tech Stack:** TypeScript, existing npm workspaces, Vue 3, Vitest, Playwright; no new external dependencies.
 
-**Spec:** `docs/protocol/hid-protocol-v1.md` (V1.0-draft.5).
+**Historical spec:** V1.0-draft.5 (已停用)；现行协议见 `docs/protocol/hid-protocol-v3.md`。
 
 ## Global Constraints
 

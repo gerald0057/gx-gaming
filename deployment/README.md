@@ -1,6 +1,6 @@
 # Deployment
 
-部署资产的预留目录。
+发布入口见[网页发布方案](../docs/architecture/deployment.md)。当前origin在GitHub，优先复用现有Pages workflow；GitLab和独立服务器作为备选。本轮仅整理提交，不执行发布。
 
 ```text
 deployment/
@@ -9,4 +9,4 @@ deployment/
 └── container/     可选静态服务器容器
 ```
 
-所有方式部署同一份 `dist/`，具体原则见 [部署方案](../docs/architecture/deployment.md)。
+所有方式部署同一份 `web/dist/`，具体原则见 [部署方案](../docs/architecture/deployment.md)。
