@@ -1,0 +1,64 @@
+.studio-surface,
+.ground-shadows {
+  position: absolute;
+  pointer-events: none;
+  inset: 0 0 auto;
+  width: 100%;
+  height: var(--stage-height);
+  visibility: hidden;
+}
+.grazing-light[data-view='orbit'] .studio-surface,
+.grazing-light .ground-shadows {
+  visibility: visible;
+}
+.studio-surface {
+  opacity: 1;
+  background: url('./studio-floor.svg') center / 100% 100% no-repeat;
+}
+.grazing-light .studio-surface {
+  transition:
+    opacity 420ms ease,
+    visibility 0s;
+}
+.grazing-light[data-view='studio'] .studio-surface {
+  opacity: 0;
+  transition:
+    opacity 420ms ease,
+    visibility 0s linear 420ms;
+}
+.studio-surface::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  /* Fine matte texture catches the key light and fades into the distant wall. */
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='96'%3E%3Cfilter id='n' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.75 .94' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Cpath fill='%23999' filter='url(%23n)' d='M0 0h160v96H0z'/%3E%3C/svg%3E")
+    0 0 / 160px 96px repeat;
+  mix-blend-mode: soft-light;
+  opacity: 0.68;
+  mask-image: linear-gradient(transparent 17%, #0008 32%, black 73%);
+}
+.grazing-light[data-view='orbit'] .floor {
+  z-index: 1;
+  mask-image:
+    radial-gradient(ellipse 40% 28% at 78% 38%, #000 16%, transparent 92%),
+    radial-gradient(ellipse 36% 27% at 46% 77%, #000 8%, transparent 96%);
+}
+.grazing-light[data-view='orbit'] .floor-track {
+  --track-inner: #0d1114a6;
+  --track-outer: #c0c7cd2b;
+  --track-line: #c5cdd349;
+}
+.grazing-light[data-view='orbit'] .floor-track + .floor-track {
+  --track-inner: #0d11146e;
+  --track-outer: transparent;
+  --track-line: #c5cdd31f;
+}
+.ground-shadows {
+  z-index: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .grazing-light .studio-surface,
+  .grazing-light[data-view='studio'] .studio-surface {
+    transition: none;
+  }
+}

@@ -58,26 +58,56 @@ button:focus-visible,
   background-size: 160px;
 }
 .floor {
+  --track-mask: url('./track-mask.png');
   pointer-events: none;
   overflow: hidden;
   mask-image: linear-gradient(to right, transparent 2%, #000 33%, #000 90%, transparent 106%);
 }
-.floor i {
+.floor-track {
+  --track-inner: transparent;
+  --track-outer: #10191a73;
+  --track-line: #97c5c218;
   position: absolute;
   top: 32%;
   left: 22%;
   width: 86%;
   height: 48%;
-  border-radius: 50%;
   transform: rotate(-10deg);
-  border: 1px solid #97c5c218;
-  box-shadow: 0 1px 0 #10191a73;
 }
-.floor i + i {
+.floor-track::before,
+.floor-track::after,
+.floor-track > i {
+  position: absolute;
+  inset: 0;
+  /* Sampling a baked 2px stroke avoids the square patches that large rotated
+     vector curves can produce in hardware-accelerated Chrome. */
+  mask: var(--track-mask) center / 100% 100% no-repeat;
+}
+.floor-track::before {
+  content: '';
+  background: var(--track-inner);
+  transform: translateY(-1px);
+}
+.floor-track::after {
+  content: '';
+  background: var(--track-outer);
+  transform: translateY(1px);
+}
+.floor-track > i {
+  z-index: 1;
+  background: var(--track-line);
+}
+.floor-track + .floor-track {
+  --track-line: #bbc9ce0f;
   inset: 35% auto auto 25%;
   width: 80%;
   height: 43%;
-  border-color: #bbc9ce0f;
+}
+@media (max-width: 719px), (max-aspect-ratio: 6/5) {
+  .floor {
+    /* The flatter orbit needs a smaller mask to retain the same hairline. */
+    --track-mask: url('./track-mask-compact.png');
+  }
 }
 .masthead {
   position: absolute;
@@ -285,14 +315,14 @@ h1 span {
   .product {
     bottom: 12.5%;
   }
-  .floor i {
+  .floor-track {
     left: -19%;
     top: 42%;
     width: 143%;
     height: 26%;
     transform: rotate(-4deg);
   }
-  .floor i + i {
+  .floor-track + .floor-track {
     left: -13%;
     top: 44%;
     width: 132%;
@@ -333,14 +363,14 @@ h1 span {
     margin: 5px 0;
   }
 
-  .floor i {
+  .floor-track {
     left: -25%;
     top: 42%;
     width: 164%;
     height: 23%;
     transform: rotate(-5deg);
   }
-  .floor i + i {
+  .floor-track + .floor-track {
     left: -17%;
     top: 44%;
     width: 147%;

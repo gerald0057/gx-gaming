@@ -1,6 +1,7 @@
 import { devices } from './devices.js';
 import { orbitLayout, posterPose } from './layout.js';
 import { createPosters } from './posters.js';
+import { drawShadows } from './ground.js';
 
 const wrap = (slot) => ((slot % devices.length) + devices.length) % devices.length;
 const clamp = (x, min, max) => Math.max(min, Math.min(max, x));
@@ -21,6 +22,7 @@ export function mountOrbit(root, { onSelect, onOpen, onBack }) {
   }
   const surface = root.querySelector('#scene');
   const canvas = root.querySelector('#stage');
+  const shadows = root.querySelector('.ground-shadows');
   const marker = surface.querySelector('.configuration-marker');
   const glyph = marker.querySelector('.config-glyph');
   let configurable = -1;
@@ -89,7 +91,11 @@ export function mountOrbit(root, { onSelect, onOpen, onBack }) {
     animations.set(channel, requestAnimationFrame(tick));
   }
 
+  function redrawGround() {
+    if (!shadows.hidden) drawShadows(shadows, width, height, phase, state);
+  }
   function renderScene() {
+    redrawGround();
     if (viewer) viewer.setView(phase, state);
     else posters.draw(width, height, phase, state);
   }
@@ -392,6 +398,7 @@ export function mountOrbit(root, { onSelect, onOpen, onBack }) {
     height = surface.clientHeight;
     placeMarker();
     if (!viewer) renderScene();
+    else redrawGround();
   });
   observer.observe(surface);
   listen(reduced, 'change', () => {
@@ -445,6 +452,7 @@ export function mountOrbit(root, { onSelect, onOpen, onBack }) {
       if (window.WebGL2RenderingContext) void enhance();
     },
     setRoute,
+    redrawGround,
     setConfigurable(id) {
       configurable = devices.findIndex((d) => d.id === id);
       marker.hidden = configurable < 0;

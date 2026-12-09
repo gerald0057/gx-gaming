@@ -5,12 +5,14 @@ import type { ProductId, ModelLight } from './devices';
 import { mountOrbit } from './controller.js';
 import ConfigurationMarker from './ConfigurationMarker.vue';
 import './style.css';
+import './ground.css';
 const props = defineProps<{
   product: ProductId;
   studio: boolean;
   configurableProduct: ProductId | null;
   lights: (ModelLight | null)[];
   posterRoot: string;
+  originalFloor?: boolean;
 }>();
 const emit = defineEmits<{ select: [id: ProductId]; open: [id: ProductId]; back: [] }>();
 const root = ref<HTMLElement>();
@@ -37,6 +39,12 @@ watch(
   () => props.configurableProduct,
   (id) => orbit?.setConfigurable(id),
 );
+// Only the design comparison toggles this at rest. Wait for `hidden` to update.
+watch(
+  () => props.originalFloor,
+  () => orbit?.redrawGround(),
+  { flush: 'post' },
+);
 defineExpose({
   loadModels: () => orbit?.loadModels(),
   testLight: () => orbit?.testLight(),
@@ -44,9 +52,18 @@ defineExpose({
 onBeforeUnmount(() => orbit?.dispose());
 </script>
 <template>
-  <main ref="root" class="orbit" aria-label="Device carousel">
+  <main
+    ref="root"
+    class="orbit"
+    :class="{ 'grazing-light': !originalFloor }"
+    aria-label="Device carousel"
+  >
     <div class="atmosphere" aria-hidden="true"></div>
-    <div class="floor" aria-hidden="true"><i></i><i></i></div>
+    <div class="floor" aria-hidden="true">
+      <div v-for="ring in 2" :key="ring" class="floor-track"><i></i></div>
+    </div>
+    <div class="studio-surface" :hidden="originalFloor" aria-hidden="true"></div>
+    <canvas class="ground-shadows" :hidden="originalFloor" aria-hidden="true"></canvas>
     <header class="masthead">
       <img class="wordmark" :src="wordmark" alt="GX Gaming" />
       <button id="back-orbit" type="button" lang="zh-CN" hidden>
