@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>GX Gaming · 排版对照</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        color-scheme: dark;
+        font:
+          400 15px/1.5 system-ui,
+          'PingFang SC',
+          'Microsoft YaHei',
+          'Noto Sans CJK SC',
+          sans-serif;
+        color: #e6eeeb;
+        background: #101516;
+      }
+      body {
+        margin: 0 auto;
+        max-width: 1960px;
+        padding: clamp(20px, 4vw, 62px);
+      }
+      h1 {
+        margin: 0;
+        font-size: clamp(24px, 3vw, 40px);
+        line-height: 1.2;
+        font-weight: 600;
+      }
+      p {
+        margin: 9px 0 24px;
+        color: #b1c0bb;
+      }
+      form {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px 24px;
+        margin-bottom: 24px;
+      }
+      label {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      select {
+        min-height: 40px;
+        border: 1px solid #46534e;
+        border-radius: 8px;
+        padding: 6px 10px;
+        color: inherit;
+        background: #17201e;
+        font: inherit;
+      }
+      select:focus-visible {
+        outline: 2px solid #9fe6ca;
+        outline-offset: 3px;
+      }
+      .samples {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-start;
+        justify-content: center;
+        gap: 18px;
+      }
+      figure {
+        flex: 1 1 300px;
+        max-width: var(--sample-width, 1440px);
+        margin: 0;
+        min-width: 0;
+      }
+      figcaption {
+        margin-bottom: 7px;
+        color: #d0ddd9;
+        font-weight: 600;
+      }
+      img {
+        display: block;
+        width: 100%;
+        height: auto;
+        border-radius: 6px;
+      }
+      [hidden] {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>GX Gaming 排版对照</h1>
+      <p>
+        同一台设备、同一机位的浏览器截图。可并排查看，或切换单张放大比较。正式网驱尚未应用建议版字体。
+      </p>
+    </header>
+    <form id="controls">
+      <label
+        >页面<select id="screen">
+          <option value="orbit">主页轮盘</option>
+          <option value="studio">鼠标配置</option>
+        </select></label
+      >
+      <label
+        >窗口<select id="viewport">
+          <option value="desktop">桌面 · 1440 × 900</option>
+          <option value="half">半宽 · 768 × 900</option>
+          <option value="mobile">手机 · 390 × 844</option>
+        </select></label
+      >
+      <label
+        >查看方式<select id="mode">
+          <option value="both">并排对照</option>
+          <option value="before">只看当前</option>
+          <option value="after">只看建议</option>
+        </select></label
+      >
+    </form>
+    <section class="samples" aria-label="排版截图">
+      <figure data-version="before">
+        <figcaption>当前</figcaption>
+        <img src="desktop-orbit-before.webp" alt="当前桌面轮盘排版" />
+      </figure>
+      <figure data-version="after">
+        <figcaption>建议</figcaption>
+        <img src="desktop-orbit-after.webp" alt="建议桌面轮盘排版" />
+      </figure>
+    </section>
+    <script>
+      const controls = document.querySelector('#controls');
+      function update() {
+        const screen = controls.elements.screen;
+        const viewport = controls.elements.viewport;
+        const mode = controls.elements.mode.value;
+        const width = { desktop: 1440, half: 768, mobile: 390 }[viewport.value];
+        document.querySelector('.samples').style.setProperty('--sample-width', width + 'px');
+        for (const figure of document.querySelectorAll('figure')) {
+          const version = figure.dataset.version;
+          const img = figure.querySelector('img');
+          figure.hidden = mode !== 'both' && mode !== version;
+          img.src = viewport.value + '-' + screen.value + '-' + version + '.webp';
+          img.alt =
+            figure.querySelector('figcaption').textContent +
+            '版，' +
+            viewport.selectedOptions[0].textContent +
+            '，' +
+            screen.selectedOptions[0].textContent;
+        }
+      }
+      controls.addEventListener('change', update);
+      update();
+    </script>
+  </body>
+</html>
