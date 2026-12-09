@@ -80,10 +80,7 @@ const factoryReset = (): void => {
   <section class="mouse-workspace" aria-labelledby="mouse-workspace-title">
     <header class="mouse-workspace__header">
       <div>
-        <span
-          >{{ device.source === 'demo' ? 'DEMO DEVICE' : 'CONNECTED DEVICE' }} /
-          {{ device.connectionMode.toUpperCase() }}</span
-        >
+        <span>CONNECTED DEVICE / {{ device.connectionMode.toUpperCase() }}</span>
         <h2 id="mouse-workspace-title">{{ device.name }}</h2>
         <p>{{ device.model }} · {{ device.uid }} · FW {{ device.firmwareVersion }}</p>
       </div>

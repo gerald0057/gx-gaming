@@ -1,91 +1,41 @@
 import { expect, test, type Page } from '@playwright/test';
+import { connectedStudio } from './hid-fixture';
 const orbit = (page: Page) => page.locator('#scene');
-const instance = (page: Page) => page.getByLabel('当前设备', { exact: true });
-async function demoStudio(page: Page) {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.goto('./?demo=1');
-  await expect(page.getByRole('button', { name: '设备连接 · 2' })).toBeVisible();
-  await orbit(page).press('Enter');
-  await expect(instance(page)).not.toHaveValue('local');
-}
-async function advanced(page: Page) {
-  await demoStudio(page);
-  await page.getByRole('button', { name: /高级设置/ }).click();
-}
 
-test('formal homepage and prototype render the approved manual orbit, local settings and audio previews', async ({
+test('browses the orbit and upcoming products without exposing offline configuration', async ({
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.goto('./');
-  await expect(page.getByRole('heading', { name: 'YOUR GEAR. YOUR RULES.' })).toBeVisible();
-  await expect(page.getByRole('button', { name: '连接设备' })).toBeVisible();
-  await page.getByRole('button', { name: 'Show GX MK' }).click();
-  await expect(page.locator('#model')).toHaveText('GX MK');
-  await orbit(page).press('Enter');
-  await expect(page.getByText('浏览器本地预览')).toBeVisible();
-  await page.getByRole('tab', { name: '灯光' }).click();
-  await page.getByRole('slider', { name: '亮度' }).fill('40');
-  await expect(page.getByText('40%', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: '返回', exact: true }).click();
-  await expect(page.locator('.orbit')).toHaveAttribute('data-view', 'orbit');
-  await page.getByRole('button', { name: 'Show GX Mic' }).click();
-  await orbit(page).press('Enter');
-  await expect(page.getByRole('heading', { name: '背夹夹口' })).toBeVisible();
+  // Old bookmarked links must not synthesize devices or enable offline settings.
+  await page.goto('./?demo=1&device=gx-mouse&view=studio');
   await expect(page.getByRole('tab')).toHaveCount(0);
-  await page.goto('./prototypes/orbit/?device=gx-mk&view=studio');
-  await page.getByRole('tab', { name: '灯光' }).click();
-  await expect(page.getByRole('slider', { name: '亮度' })).toHaveValue('40');
-});
-
-test('detects demo devices from another seat, keeps manual switching and browser history', async ({
-  page,
-}) => {
-  await page.goto('./?device=gx-mic');
-  await expect(page.locator('#model')).toHaveText('GX Mic');
-  await page.getByRole('button', { name: '连接设备' }).click();
-  await page.getByRole('button', { name: '体验演示设备' }).click();
-  await expect(page.locator('#model')).toHaveText('GX Mouse');
-  await expect(page.locator('.orbit')).toHaveAttribute('data-view', 'orbit');
-  await page.getByRole('button', { name: 'Show GX Headset' }).click();
-  await expect(page.locator('#model')).toHaveText('GX Headset');
-  await expect(page).toHaveURL(/device=gx-headset/);
-  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(page.getByLabel('灵敏度数值')).toHaveCount(0);
+  await expect(page.getByLabel('写入方式')).toHaveCount(0);
+  await page.getByRole('button', { name: '返回', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'YOUR GEAR. YOUR RULES.' })).toBeVisible();
+  await page.getByRole('button', { name: 'Show GX MK' }).click();
   await orbit(page).press('Enter');
-  await expect(page.locator('#studio-name')).toHaveText('GX Headset');
+  await expect(page.locator('#studio-name')).toHaveText('GX MK');
+  await expect(page.getByRole('tab')).toHaveCount(0);
+  await page.getByRole('button', { name: '返回', exact: true }).click();
+  await page.getByRole('button', { name: 'Show GX Headset' }).click();
+  await orbit(page).press('Enter');
+  await expect(page.getByRole('heading', { name: '折角悬架' })).toBeVisible();
   await page.goBack();
   await expect(page.locator('.orbit')).toHaveAttribute('data-view', 'orbit');
   await page.goForward();
-  await expect(page.getByRole('heading', { name: '折角悬架' })).toBeVisible();
-});
-
-test('keeps drafts and hardware capabilities isolated by mouse UID', async ({ page }) => {
-  await demoStudio(page);
-  const first = await instance(page).inputValue();
-  const other = await instance(page)
-    .getByRole('option', { name: /Vector/ })
-    .getAttribute('value');
-  await page.getByLabel('写入方式').selectOption('preview');
-  await page.getByRole('button', { name: '3,200', exact: true }).click();
-  await expect(page.getByText('待保存', { exact: true })).toBeVisible();
-  await instance(page).selectOption(other!);
-  await expect(page.getByLabel('灵敏度数值')).toHaveValue('800');
-  await page.getByRole('button', { name: /高级设置/ }).click();
-  await expect(page.getByRole('button', { name: '2000 Hz', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: '8000 Hz', exact: true })).toHaveCount(0);
-  await instance(page).selectOption(first);
-  await expect(page.getByLabel('灵敏度数值')).toHaveValue('3200');
-  await page.getByRole('button', { name: '保存到设备', exact: true }).click();
-  await expect(page.getByText('演示设备已同步', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: /高级设置/ }).click();
-  await expect(page.getByRole('button', { name: '8000 Hz', exact: true })).toBeVisible();
+  await expect(page.locator('#studio-name')).toHaveText('GX Headset');
+  await page.goto('./prototypes/orbit/?device=gx-mk&view=studio');
+  await expect(page.locator('#studio-name')).toHaveText('GX MK');
+  await expect(page.getByRole('tab')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '连接设备', exact: true })).toHaveCount(0);
 });
 
 test('connected lighting, assignments, profiles and device modules remain reachable', async ({
   page,
 }) => {
   test.slow(); // This flow visits all six panels and performs three configuration writes.
-  await demoStudio(page);
+  await connectedStudio(page);
   await page.getByRole('tab', { name: '灯光' }).click();
   await page.getByRole('button', { name: '呼吸', exact: true }).click();
   await page.getByLabel('亮度', { exact: true }).fill('40');
@@ -110,39 +60,27 @@ test('connected lighting, assignments, profiles and device modules remain reacha
 test('uses the existing write modes, reset/read controls and old device deep links', async ({
   page,
 }) => {
-  await advanced(page);
+  await connectedStudio(page);
+  await page.getByRole('button', { name: /高级设置/ }).click();
   await page.getByRole('button', { name: '500 Hz', exact: true }).click();
   await expect(page.getByRole('button', { name: '500 Hz', exact: true })).toHaveClass(/is-active/);
   await expect(page.getByText('SYNCED', { exact: true })).toBeVisible();
-  const id = await instance(page).inputValue();
-  await page.goto('./?demo=1#/devices/mouse/' + id + '/device');
+  // A deep link locates an instance. It cannot grant authority to reopen it.
+  await page.goto('./#/devices/mouse/gx-475838332d4d312d3030413446323143/device');
   await expect(
     page.getByRole('spinbutton', { name: 'Sleep timeout (seconds)', exact: true }),
-  ).toHaveValue('300');
+  ).toHaveCount(0);
+  const reconnect = page.getByRole('button', { name: '连接设备', exact: true }).last();
+  await reconnect.click();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: /^GX Mouse/ })
+    .click();
+  const sleep = page.getByRole('spinbutton', { name: 'Sleep timeout (seconds)', exact: true });
+  await expect(sleep).toHaveValue('300');
   await page.getByRole('checkbox', { name: 'Sleep timeout (seconds) never' }).check();
-  await expect(
-    page.getByRole('spinbutton', { name: 'Sleep timeout (seconds)', exact: true }),
-  ).toBeDisabled();
+  await expect(sleep).toBeDisabled();
   await expect(page.getByRole('button', { name: 'RELOAD DEVICE', exact: true })).toBeVisible();
-});
-
-test('pairing keeps explicit USB settings and the model layout preset', async ({ page }) => {
-  await page.goto('./');
-  await page.getByRole('button', { name: '连接设备' }).click();
-  const details = page.getByText('连接参数与按键布局');
-  await details.click();
-  await expect(page.getByLabel('Vendor ID (hex)')).toHaveValue('A700');
-  await page.getByLabel('Vendor ID (hex)').fill('1234');
-  await page.getByLabel('Product ID (hex)').fill('5678');
-  await page.getByLabel('Usage page (hex)').fill('FF01');
-  await page.getByLabel('Usage (hex)').fill('0002');
-  await page.getByLabel('Button layout preset').selectOption('legacy');
-  await expect(page.getByLabel('Back control', { exact: true })).toHaveValue('5');
-  await page.getByRole('button', { name: '保存连接参数' }).click();
-  await page.getByRole('button', { name: '连接设备' }).click();
-  await details.click();
-  await expect(page.getByLabel('Vendor ID (hex)')).toHaveValue('1234');
-  await expect(page.getByLabel('Button layout preset')).toHaveValue('legacy');
 });
 
 test('production UI fits desktop and touch widths with no missing assets or script errors', async ({
@@ -157,8 +95,8 @@ test('production UI fits desktop and touch widths with no missing assets or scri
     if (r.status() >= 400) errors.push(r.status() + ' ' + r.url());
   });
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('./?demo=1&device=gx-mic');
-  await expect(page.getByRole('button', { name: '设备连接 · 2' })).toBeVisible();
+  await connectedStudio(page);
+  await page.getByRole('button', { name: '返回', exact: true }).click();
   await expect(page.locator('#model')).toHaveText('GX Mouse');
   await expect(page).toHaveTitle('GX Gaming · 设备中心');
   await expect(page.locator('vite-error-overlay')).toHaveCount(0);
@@ -197,6 +135,9 @@ test('arrows, drag and fallback posters remain interactive on the formal route',
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('./');
   await expect(orbit(page)).toHaveAttribute('data-render', 'poster');
+  await expect(page.locator('.studio-surface')).toBeVisible();
+  const shadows = page.locator('.ground-shadows');
+  await expect(shadows).toHaveJSProperty('width', 390);
   await page.getByRole('button', { name: 'Next device' }).click();
   await expect(page.locator('#model')).toHaveText('GX MK');
   await orbit(page).press('ArrowLeft');
@@ -207,9 +148,13 @@ test('arrows, drag and fallback posters remain interactive on the formal route',
   await page.mouse.up();
   await expect(page.locator('#model')).toHaveText('GX MK');
   await expect(page.locator('.orbit')).toHaveAttribute('data-view', 'orbit');
+  await page.setViewportSize({ width: 768, height: 900 });
+  await expect(shadows).toHaveJSProperty('width', 768);
+  await expect(shadows).toHaveJSProperty('height', 900);
   await orbit(page).press('Enter');
-  await page.getByRole('tab', { name: '灯光' }).click();
-  await expect(page.locator('[data-projection="1"] .poster-lamps')).toHaveClass(/pulsing/);
+  await expect(page.locator('#studio-name')).toHaveText('GX MK');
+  await expect(page.locator('.studio-surface')).toBeHidden();
+  await expect(page.getByRole('slider')).toHaveCount(0);
   await expect(page.locator('[data-projection="1"] .poster-lamps')).toHaveCSS(
     'mask-image',
     /gx-mk-lights.png/,

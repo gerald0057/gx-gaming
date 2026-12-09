@@ -34,10 +34,7 @@ const emit = defineEmits<{
         <span class="device-instance__number">{{ (index + 1).toString().padStart(2, '0') }}</span>
         <span class="device-instance__copy">
           <strong>{{ session.device.name }}</strong>
-          <small
-            >{{ session.device.source === 'demo' ? 'DEMO' : 'USB' }} · {{ session.device.model }} ·
-            {{ session.connectionState }}</small
-          >
+          <small>USB · {{ session.device.model }} · {{ session.connectionState }}</small>
         </span>
         <span v-if="session.dirty || session.conflicted" class="device-instance__dirty"
           >UNSAVED</span

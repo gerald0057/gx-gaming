@@ -12,9 +12,10 @@ beforeEach(() => {
 });
 describe('orbit session selection', () => {
   it('shows a verified mouse before configuration finishes and keeps a subsequent manual choice', async () => {
-    const driver = createAppDriver({ demo: false });
+    const driver = createAppDriver();
     const wrapper = mount(App, { props: { driver } });
     const definition = createReferenceMouseDefinitions()[0]!;
+    definition.device.source = 'hid';
     const read = definition.configuration.read.bind(definition.configuration);
     let finishRead!: () => void;
     const gate = new Promise<void>((resolve) => (finishRead = resolve));
@@ -28,6 +29,7 @@ describe('orbit session selection', () => {
     try {
       await nextTick();
       expect(wrapper.get('#scene').attributes('data-device')).toBe('GX Mouse');
+      expect(wrapper.find('.configuration-marker:not([hidden])').exists()).toBe(false);
       wrapper.getComponent(DeviceOrbit).vm.$emit('open', 'gx-mouse');
       await nextTick();
       expect(wrapper.get('.connection-state').text()).toContain('正在读取设备配置');
@@ -39,6 +41,12 @@ describe('orbit session selection', () => {
       await connecting;
       await nextTick();
       expect(wrapper.get('#scene').attributes('data-device')).toBe('GX MK');
+      expect(wrapper.get('.configuration-marker:not([hidden])').attributes('data-product')).toBe(
+        'gx-mouse',
+      );
+      await driver.manager.remove(session.getSnapshot().device.uid);
+      await nextTick();
+      expect(wrapper.find('.configuration-marker:not([hidden])').exists()).toBe(false);
     } finally {
       finishRead();
       await connecting;
@@ -47,9 +55,14 @@ describe('orbit session selection', () => {
   });
 
   it('follows newly ready models, keeps manual choices through refresh, and saves to the selected UID', async () => {
-    const driver = createAppDriver({ demo: true });
+    const driver = createAppDriver();
+    const sessions = createReferenceMouseDefinitions().map((d) => createDeviceSession(d));
     const wrapper = mount(App, { props: { driver } });
     try {
+      for (const s of sessions) {
+        driver.manager.add(s);
+        await s.connect();
+      }
       await vi.waitFor(() => expect(wrapper.get('.connect-orbit').text()).toContain('2'));
       expect(wrapper.get('#scene').attributes('data-device')).toBe('GX Mouse');
       await wrapper.get('[aria-label="Show GX MK"]').trigger('click');
@@ -79,7 +92,7 @@ describe('orbit session selection', () => {
   });
   it('pins an open studio while another device arrives and follows it on return', async () => {
     history.replaceState(null, '', '/?device=gx-mk&view=studio');
-    const driver = createAppDriver({ demo: false });
+    const driver = createAppDriver();
     const wrapper = mount(App, { props: { driver } });
     try {
       const session = createDeviceSession(createReferenceMouseDefinitions()[0]!);
@@ -97,7 +110,7 @@ describe('orbit session selection', () => {
   });
 
   it('matches the reported model or SKU and leaves unknown devices out of the orbit', async () => {
-    const driver = createAppDriver({ demo: false });
+    const driver = createAppDriver();
     const wrapper = mount(App, { props: { driver } });
     try {
       await wrapper.get('[aria-label="Show GX Mic"]').trigger('click');
@@ -120,7 +133,7 @@ describe('orbit session selection', () => {
     }
   });
 
-  it('follows an authorized USB product name and defers its return while editing another model', async () => {
+  it('lists a newly authorized keyboard only on request and does not expose hardware settings after identification', async () => {
     history.replaceState(null, '', '/?device=gx-headset');
     const keyboard = {
       id: 'keyboard',
@@ -129,52 +142,44 @@ describe('orbit session selection', () => {
       productName: 'GX MK',
       collections: [],
     };
-    const other = [
-      { ...keyboard, id: 'other', productName: 'Another Keyboard' },
-      { ...keyboard, id: 'foreign', vendorId: 0xffff },
-    ];
-    let allowed = [...other];
+    let authorized: (typeof keyboard)[] = [];
     let changed: (() => void) | undefined;
     const open = vi.fn(async () => {
-      throw new Error('Preview devices only announce their name');
+      throw new Error('No keyboard configuration protocol');
     });
     const driver = createAppDriver({
-      demo: false,
       host: {
         supported: true,
-        authorizedDevices: async () => allowed,
+        authorizedDevices: async () => authorized,
+        requestDevices: async () => [],
         onDevicesChanged(listener) {
           changed = listener;
           return () => {
             changed = undefined;
           };
         },
-        requestDevices: async () => [],
         open,
       },
     });
     const wrapper = mount(App, { props: { driver } });
     try {
       await nextTick();
+      authorized = [keyboard];
+      changed!();
+      await nextTick();
       expect(wrapper.get('#scene').attributes('data-device')).toBe('GX Headset');
-      allowed = [...other, keyboard];
-      changed!();
+      await wrapper.get('.connect-orbit').trigger('click');
+      const choice = wrapper
+        .get('dialog')
+        .findAll('button')
+        .find((b) => b.text().includes('GX MK'))!;
+      await choice.trigger('click');
       await vi.waitFor(() => expect(wrapper.get('#scene').attributes('data-device')).toBe('GX MK'));
-      await wrapper.get('[aria-label="Show GX Mouse"]').trigger('click');
-      changed!();
+      wrapper.getComponent(DeviceOrbit).vm.$emit('open', 'gx-mk');
       await nextTick();
-      expect(wrapper.get('#scene').attributes('data-device')).toBe('GX Mouse');
-      wrapper.getComponent(DeviceOrbit).vm.$emit('open', 'gx-mouse');
-      await nextTick();
-      allowed = [...other];
-      changed!();
-      await nextTick();
-      allowed.push(keyboard);
-      changed!();
-      await nextTick();
-      expect(wrapper.get('#studio-name').text()).toBe('GX Mouse');
-      await wrapper.get('#back-orbit').trigger('click');
-      await vi.waitFor(() => expect(wrapper.get('#scene').attributes('data-device')).toBe('GX MK'));
+      expect(wrapper.get('#studio-name').text()).toBe('GX MK');
+      expect(wrapper.find('[role="tab"]').exists()).toBe(false);
+      expect(wrapper.find('.configuration-marker:not([hidden])').exists()).toBe(false);
       expect(open).not.toHaveBeenCalled();
     } finally {
       wrapper.unmount();

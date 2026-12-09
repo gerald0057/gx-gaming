@@ -8,33 +8,26 @@ import type {
   LightingEffect,
 } from '@gx-gaming/mouse-model';
 import type { MouseDeviceSession } from '../../app/models';
-import type { Product, ModelLight } from './devices';
-import { keys, buttons, actions, commonDpi } from './settings.js';
-import { sessionLight, type LocalSettings } from './studio-light';
+import type { ModelLight } from './devices';
+import { buttons, actions, commonDpi } from './settings.js';
+import { sessionLight } from './studio-light';
 
 const props = defineProps<{
-  product: Product;
-  local: LocalSettings;
-  session?: MouseDeviceSession;
+  session: MouseDeviceSession;
   savedTab?: Tab | undefined;
 }>();
 const emit = defineEmits<{
-  local: [settings: LocalSettings];
   update: [config: MouseConfiguration];
   advanced: [];
   testLight: [];
   tab: [tab: Tab];
 }>();
-const mouse = computed(() => props.product.kind === 'mouse');
-const profile = computed(
-  () => props.session && getActiveProfile(props.session.configuration).settings,
-);
+const profile = computed(() => getActiveProfile(props.session.configuration).settings);
 const stage = computed(() =>
-  profile.value?.cpiStages.find((s) => s.id === profile.value?.activeCpiStage),
+  profile.value.cpiStages.find((s) => s.id === profile.value.activeCpiStage),
 );
-const caps = computed(() => props.session?.capabilities);
-const cpiRange = computed(() => caps.value?.cpi ?? { min: 100, max: 32000, step: 50 });
-const dpi = computed(() => stage.value?.x ?? props.local.dpi);
+const caps = computed(() => props.session.capabilities);
+const cpiRange = computed(() => caps.value.cpi);
 const presets = computed(() =>
   commonDpi.filter(
     (v) =>
@@ -43,16 +36,16 @@ const presets = computed(() =>
       (v - cpiRange.value.min) % cpiRange.value.step === 0,
   ),
 );
-const light = computed(() => (props.session ? sessionLight(props.session) : props.local.light));
-const speedRange = computed(() => caps.value?.lightingSpeed ?? { min: 0, max: 100 });
+const light = computed(() => sessionLight(props.session));
+const speedRange = computed(() => caps.value.lightingSpeed ?? { min: 0, max: 100 });
 const tabLabels = { sensitivity: '灵敏度', bindings: '按键', lighting: '灯光' };
 type Tab = keyof typeof tabLabels;
 const tabs = computed<Tab[]>(() => [
-  ...(mouse.value && (!caps.value || stage.value) ? ['sensitivity' as const] : []),
-  ...(!caps.value || caps.value.buttonIds.length ? ['bindings' as const] : []),
-  ...(!caps.value || caps.value.rgbZoneCount > 0 ? ['lighting' as const] : []),
+  ...(stage.value ? ['sensitivity' as const] : []),
+  ...(caps.value.buttonIds.length ? ['bindings' as const] : []),
+  ...(caps.value.rgbZoneCount > 0 ? ['lighting' as const] : []),
 ]);
-const active = ref<Tab>(props.savedTab ?? (mouse.value ? 'sensitivity' : 'bindings'));
+const active = ref<Tab>(props.savedTab ?? 'sensitivity');
 watch(active, (tab) => emit('tab', tab));
 watch(
   tabs,
@@ -69,20 +62,14 @@ const modes: Record<string, string> = {
   reactive: '响应',
 };
 const effects = computed(() =>
-  caps.value
-    ? caps.value.lightingEffects.map((e) => (e === 'static' ? 'steady' : e))
-    : ['steady', 'breathing', 'off'],
+  caps.value.lightingEffects.map((e) => (e === 'static' ? 'steady' : e)),
 );
-const source = ref(mouse.value ? 'back' : 'KeyW');
+const source = ref('back');
 const result = ref('');
 const sourceOptions = computed<Record<string, string>>(() =>
-  mouse.value
-    ? Object.fromEntries(
-        Object.entries(buttons).filter(
-          ([id]) => !caps.value || caps.value.buttonIds.some((b) => b === id),
-        ),
-      )
-    : keys,
+  Object.fromEntries(
+    Object.entries(buttons).filter(([id]) => caps.value.buttonIds.some((b) => b === id)),
+  ),
 );
 watch(
   sourceOptions,
@@ -91,95 +78,61 @@ watch(
   },
   { immediate: true },
 );
-const binding = computed(() => profile.value?.buttons.find((b) => b.buttonId === source.value));
-const output = computed(() =>
-  props.session
-    ? (binding.value?.action ?? '')
-    : (props.local.bindings[source.value] ?? source.value),
+const output = computed(
+  () => profile.value.buttons.find((b) => b.buttonId === source.value)?.action ?? '',
 );
 const outputOptions = computed<Record<string, string>>(() => {
-  if (!mouse.value) return keys;
-  const supported = caps.value?.supportedActions;
+  const supported = caps.value.supportedActions;
   return Object.fromEntries(
     Object.entries(actions).filter(([id]) => !supported || supported.some((a) => a === id)),
   );
 });
 const locked = computed(
   () =>
-    !!props.session &&
-    (props.session.connectionState !== 'ready' ||
-      props.session.mode !== 'normal' ||
-      props.session.conflicted),
+    props.session.connectionState !== 'ready' ||
+    props.session.mode !== 'normal' ||
+    props.session.conflicted,
 );
 function changeProfile(patch: Partial<MouseProfileSettings>) {
-  if (props.session && profile.value && !locked.value)
+  if (!locked.value)
     emit(
       'update',
       replaceActiveProfileSettings(props.session.configuration, { ...profile.value, ...patch }),
     );
 }
 function changeDpi(value: number) {
-  if (!Number.isFinite(value)) return;
+  const current = stage.value;
+  if (!current || !Number.isFinite(value)) return;
   const { min, max, step } = cpiRange.value;
   const x = Math.min(max, Math.max(min, min + Math.round((value - min) / step) * step));
-  if (props.session && profile.value && stage.value) {
-    changeProfile({
-      cpiStages: profile.value.cpiStages.map((s) =>
-        s.id === stage.value!.id ? { ...s, x, y: profile.value!.linkCpiAxes ? x : s.y } : s,
-      ),
-    });
-  } else if (!props.session) emit('local', { ...props.local, dpi: x });
+  changeProfile({
+    cpiStages: profile.value.cpiStages.map((s) =>
+      s.id === current.id ? { ...s, x, y: profile.value.linkCpiAxes ? x : s.y } : s,
+    ),
+  });
 }
 function changeBinding(value: string) {
   result.value = '';
   if (!Object.hasOwn(outputOptions.value, value)) return;
-  if (profile.value) {
-    const updated = profile.value.buttons.map((b) =>
-      b.buttonId === source.value
-        ? { buttonId: b.buttonId, action: value as MouseBindingAction }
-        : b,
-    );
-    if (!updated.some((b) => b.action === 'primary-click')) {
-      result.value = '请先给另一个按键分配左键单击。';
-      return;
-    }
-    changeProfile({ buttons: updated });
-  } else
-    emit('local', { ...props.local, bindings: { ...props.local.bindings, [source.value]: value } });
+  const buttons = profile.value.buttons.map((b) =>
+    b.buttonId === source.value ? { buttonId: b.buttonId, action: value as MouseBindingAction } : b,
+  );
+  if (!buttons.some((b) => b.action === 'primary-click')) {
+    result.value = '请先给另一个按键分配左键单击。';
+    return;
+  }
+  changeProfile({ buttons });
 }
 function changeLight(patch: Partial<ModelLight>, speed?: number) {
-  if (profile.value) {
-    const lighting = { ...profile.value.lighting };
-    if (patch.mode) {
-      lighting.effect = (patch.mode === 'steady' ? 'static' : patch.mode) as LightingEffect;
-      lighting.enabled = patch.mode !== 'off';
-    }
-    if (patch.color) lighting.color = patch.color;
-    if (patch.brightness !== undefined) lighting.brightness = Math.round(patch.brightness * 100);
-    if (speed !== undefined) lighting.speed = speed;
-    changeProfile({ lighting });
-  } else emit('local', { ...props.local, light: { ...props.local.light, ...patch } });
-}
-function onKeyTest(code: string) {
-  if (Object.hasOwn(keys, code))
-    result.value =
-      sourceOptions.value[code] + ' → ' + outputOptions.value[props.local.bindings[code] ?? code];
-}
-function keyTest(event: KeyboardEvent) {
-  if (
-    event.key === 'Enter' ||
-    event.key === ' ' ||
-    event.key === 'Escape' ||
-    event.key === 'Tab' ||
-    event.metaKey ||
-    event.ctrlKey ||
-    event.altKey ||
-    !Object.hasOwn(keys, event.code)
-  )
-    return;
-  event.preventDefault();
-  event.stopPropagation();
-  onKeyTest(event.code);
+  const lighting = { ...profile.value.lighting };
+  if (patch.mode) {
+    lighting.effect = (patch.mode === 'steady' ? 'static' : patch.mode) as LightingEffect;
+    lighting.enabled = patch.mode !== 'off';
+  }
+  if (patch.color) lighting.color = patch.color;
+  if (patch.brightness !== undefined) lighting.brightness = Math.round(patch.brightness * 100);
+  if (speed !== undefined) lighting.speed = speed;
+  changeProfile({ lighting });
 }
 function tabKey(e: KeyboardEvent, index: number) {
   const count = tabs.value.length;
@@ -223,10 +176,7 @@ function position(value: number, min: number, max: number) {
           {{ tabLabels[tab] }}
         </button>
       </div>
-      <button v-if="session" type="button" class="gx-text-button" @click="emit('advanced')">
-        高级设置 ↗
-      </button>
-      <span v-else class="gx-local-note">浏览器本地预览</span>
+      <button type="button" class="gx-text-button" @click="emit('advanced')">高级设置 ↗</button>
     </div>
     <fieldset
       v-if="tabs.length"
@@ -236,9 +186,9 @@ function position(value: number, min: number, max: number) {
       class="gx-config-panel"
       :disabled="locked"
     >
-      <div v-if="active === 'sensitivity'" class="gx-setting-layout">
+      <div v-if="active === 'sensitivity' && stage" class="gx-setting-layout">
         <div class="gx-setting-intro">
-          <h3>{{ profile?.linkCpiAxes === false ? '指针灵敏度 · X 轴' : '指针灵敏度' }}</h3>
+          <h3>{{ profile.linkCpiAxes === false ? '指针灵敏度 · X 轴' : '指针灵敏度' }}</h3>
           <label class="gx-dpi-readout"
             ><input
               type="number"
@@ -246,10 +196,10 @@ function position(value: number, min: number, max: number) {
               :min="cpiRange.min"
               :max="cpiRange.max"
               :step="cpiRange.step"
-              :value="dpi"
+              :value="stage.x"
               @change="
                 changeDpi(field($event).valueAsNumber);
-                field($event).value = String(dpi);
+                field($event).value = String(stage.x);
               "
             /><span>DPI</span></label
           >
@@ -262,10 +212,9 @@ function position(value: number, min: number, max: number) {
             :min="cpiRange.min"
             :max="cpiRange.max"
             :step="cpiRange.step"
-            :value="dpi"
-            :style="position(dpi, cpiRange.min, cpiRange.max)"
-            @input="!session && changeDpi(field($event).valueAsNumber)"
-            @change="session && changeDpi(field($event).valueAsNumber)"
+            :value="stage.x"
+            :style="position(stage.x, cpiRange.min, cpiRange.max)"
+            @change="changeDpi(field($event).valueAsNumber)"
           />
           <div class="gx-range-ends">
             <span>{{ cpiRange.min.toLocaleString() }}</span
@@ -277,7 +226,7 @@ function position(value: number, min: number, max: number) {
               v-for="n in presets"
               :key="n"
               type="button"
-              :aria-pressed="dpi === n"
+              :aria-pressed="stage.x === n"
               @click="changeDpi(n)"
             >
               {{ n.toLocaleString() }}
@@ -287,13 +236,12 @@ function position(value: number, min: number, max: number) {
       </div>
       <div v-else-if="active === 'bindings'" class="gx-setting-layout">
         <div class="gx-setting-intro">
-          <h3>{{ mouse ? '按键指派' : '键位映射' }}</h3>
+          <h3>按键指派</h3>
         </div>
         <div class="gx-setting-fields">
           <div class="gx-binding-row">
             <label class="gx-select-field"
-              >{{ mouse ? '鼠标按键' : '物理按键'
-              }}<select v-model="source" @change="result = ''">
+              >鼠标按键<select v-model="source" @change="result = ''">
                 <option v-for="(label, id) in sourceOptions" :key="id" :value="id">
                   {{ label }}
                 </option>
@@ -301,8 +249,7 @@ function position(value: number, min: number, max: number) {
             >
             <span aria-hidden="true" class="gx-mapping-arrow">→</span>
             <label class="gx-select-field"
-              >{{ mouse ? '绑定动作' : '预览输出键'
-              }}<select
+              >绑定动作<select
                 :value="output"
                 @change="
                   changeBinding(field($event).value);
@@ -318,21 +265,12 @@ function position(value: number, min: number, max: number) {
               </select></label
             >
           </div>
-          <button
-            v-if="!mouse"
-            type="button"
-            class="gx-key-tester"
-            @click="onKeyTest(source)"
-            @keydown="keyTest"
-          >
-            试按所选键
-          </button>
-          <output class="gx-key-result" aria-live="polite">{{ result }}</output>
+          <output class="gx-binding-result" aria-live="polite">{{ result }}</output>
         </div>
       </div>
       <div v-else class="gx-setting-layout">
         <div class="gx-setting-intro">
-          <h3>{{ mouse ? '机身灯带' : '键盘背光' }}</h3>
+          <h3>机身灯带</h3>
         </div>
         <div class="gx-setting-fields">
           <div class="gx-light-modes" role="group" aria-label="灯光效果">
@@ -349,7 +287,7 @@ function position(value: number, min: number, max: number) {
           <button
             v-if="light.mode === 'reactive'"
             type="button"
-            class="gx-key-tester"
+            class="gx-light-test"
             @click="emit('testLight')"
           >
             试亮
@@ -361,8 +299,7 @@ function position(value: number, min: number, max: number) {
                 aria-label="灯光颜色"
                 :value="light.color"
                 :disabled="light.mode === 'off' || light.mode === 'spectrum'"
-                @input="!session && changeLight({ color: field($event).value })"
-                @change="session && changeLight({ color: field($event).value })"
+                @change="changeLight({ color: field($event).value })"
               /><span>颜色</span></label
             >
             <label class="gx-light-range"
@@ -376,12 +313,11 @@ function position(value: number, min: number, max: number) {
                 :disabled="light.mode === 'off'"
                 :value="Math.round(light.brightness * 100)"
                 :style="position(light.brightness, 0, 1)"
-                @input="!session && changeLight({ brightness: field($event).valueAsNumber / 100 })"
-                @change="session && changeLight({ brightness: field($event).valueAsNumber / 100 })"
+                @change="changeLight({ brightness: field($event).valueAsNumber / 100 })"
               /><output>{{ Math.round(light.brightness * 100) }}%</output></label
             >
             <label
-              v-if="session && profile && light.mode !== 'off' && light.mode !== 'steady'"
+              v-if="light.mode !== 'off' && light.mode !== 'steady'"
               class="gx-light-range gx-period"
               ><span>灯效速度</span
               ><input
@@ -394,22 +330,6 @@ function position(value: number, min: number, max: number) {
                 :style="position(profile.lighting.speed, speedRange.min, speedRange.max)"
                 @change="changeLight({}, field($event).valueAsNumber)"
               /><output>{{ profile.lighting.speed }}</output></label
-            >
-            <label
-              v-else-if="!session && light.mode === 'breathing'"
-              class="gx-light-range gx-period"
-              ><span>呼吸周期</span
-              ><input
-                type="range"
-                class="gx-range"
-                aria-label="呼吸周期"
-                min="500"
-                max="6000"
-                step="100"
-                :value="light.periodMs"
-                :style="position(light.periodMs!, 500, 6000)"
-                @input="changeLight({ periodMs: field($event).valueAsNumber })"
-              /><output>{{ (light.periodMs! / 1000).toFixed(1) }} 秒</output></label
             >
           </div>
         </div>

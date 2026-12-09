@@ -588,11 +588,11 @@ h1 span {
   }
 }
 
-.studio-preview .studio-hero {
+.studio-upcoming .studio-hero {
   height: clamp(390px, calc(var(--stage-height) * 0.74), 1060px);
 }
 @media (max-width: 850px), (max-aspect-ratio: 6/5) {
-  .studio-preview .studio-hero {
+  .studio-upcoming .studio-hero {
     height: clamp(460px, calc(var(--stage-height) * 0.74), 880px);
   }
 }
@@ -610,4 +610,8 @@ h1 span {
   to {
     filter: hue-rotate(360deg);
   }
+}
+
+.scene[data-configurable] ~ .hint .open-hint {
+  display: none;
 }
