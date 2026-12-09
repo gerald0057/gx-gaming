@@ -2,11 +2,9 @@ import { createReportChannel, type HidReport } from '@gx-gaming/hid';
 import {
   Command,
   createGxClient,
-  Flag,
   GxDeviceError,
   decodeFrame,
   decodeRequest,
-  encodeNotification,
   encodeResponse,
   type DecodedGxRequest,
   type GxCapabilities,
@@ -19,17 +17,13 @@ import {
   cloneMouseConfiguration,
   createDefaultConfiguration,
   createDefaultProfileSettings,
-  equalMouseConfigurations,
   validateMouseConfiguration,
   type MouseCapabilities,
   type MouseConfiguration,
   type MouseProfile,
 } from '@gx-gaming/mouse-model';
 import {
-  bindingFromWire,
   bindingToWire,
-  lightingFromWire,
-  lightingToWire,
   macroFromWire,
   macroToWire,
   numericId,
@@ -44,7 +38,7 @@ interface SimMouse {
   capabilities: MouseCapabilities;
   caps: Map<number, GxCapabilities>;
   ram: MouseConfiguration;
-  flash: MouseConfiguration;
+  battery: { percent: number; charge: number };
   upload?: { metadata: GxMacroInfo; bytes: Uint8Array; offset: number };
 }
 function fail(code: number): never {
@@ -53,23 +47,25 @@ function fail(code: number): never {
 function seed(index: 1 | 2): SimMouse {
   const compact = index === 2;
   const capabilities: MouseCapabilities = {
-    previewSupported: true,
+    previewSupported: false,
     profileManagement: true,
     cpi: {
-      min: 100,
-      max: compact ? 26000 : 32000,
-      step: compact ? 100 : 50,
-      maxStages: compact ? 4 : 5,
-      independentAxes: !compact,
+      editable: false,
+      presets: [800, 1200, 1800, 2500, 3200, 6400, 13000, 26000],
+      min: 50,
+      max: 26000,
+      step: 50,
+      maxStages: 8,
+      independentAxes: false,
     },
     reportRates: compact ? [125, 500, 1000, 2000] : [125, 250, 500, 1000, 2000, 4000, 8000],
-    profileCount: compact ? 3 : 5,
+    profileCount: 4,
     buttonIds,
     rgbZoneCount: 1,
     lightingEffects: compact
       ? ['off', 'static', 'breathing']
       : ['off', 'static', 'breathing', 'spectrum', 'reactive'],
-    lightingSpeed: { min: 0, max: 100 },
+    lightingSpeed: { min: 1, max: 1000 },
     sensor: {
       liftOffDistances: compact ? [1, 2] : [1, 2, 3],
       motionSync: true,
@@ -78,129 +74,139 @@ function seed(index: 1 | 2): SimMouse {
       debounce: { min: compact ? 2 : 0, max: compact ? 12 : 20, step: 1 },
     },
     macros: {
-      maxCount: compact ? 8 : 16,
-      maxActionsPerMacro: compact ? 32 : 64,
-      totalStorageBytes: compact ? 4096 : 8192,
+      maxCount: 4,
+      maxActionsPerMacro: 32,
+      totalStorageBytes: 1536,
       repeatModes: compact
         ? ['once', 'count', 'while-pressed']
         : ['once', 'count', 'while-pressed', 'toggle'],
     },
-    power: { wakeSources: 7, timeoutMaxSeconds: 86400 },
+    battery: true,
     onboardStorageBytes: 0,
   };
   const ram = createDefaultConfiguration(capabilities);
-  ram.power = { idleSeconds: 60, sleepSeconds: 300, wakeSources: 3, ledOffSeconds: 60 };
-  if (compact) {
-    ram.activeProfileId = 'profile-2';
-    ram.profiles.forEach((p) => {
-      p.settings.reportRate = 2000;
-      p.settings.activeCpiStage = 2;
-    });
-  } else
-    ram.macros = [
-      {
-        id: 'macro-0',
-        name: 'Quick Command',
-        repeatMode: 'once',
-        repeatCount: 1,
-        actions: [
-          { id: 'action-0', type: 'key-down', value: 'KeyR' },
-          { id: 'action-1', type: 'delay', value: 40 },
-          { id: 'action-2', type: 'key-up', value: 'KeyR' },
-        ],
-      },
-    ];
+  ram.profiles = [ram.profiles[0]!];
+  ram.profiles[0]!.name = 'Default';
+  ram.profiles[0]!.settings.lighting = {
+    enabled: true,
+    effect: 'static',
+    color: '#64e6c5',
+    brightness: 75,
+    speed: 500,
+    idleTimeoutMinutes: 1,
+    profileLinked: true,
+  };
+  ram.profiles[0]!.settings.activeCpiStage = 1;
+  ram.activeProfileId = 'profile-1';
+  if (compact) ram.profiles[0]!.settings.reportRate = 2000;
+  ram.macros = [
+    {
+      id: 'macro-0',
+      name: 'Test',
+      repeatMode: 'once',
+      repeatCount: 1,
+      actions: [{ id: 'action-0', type: 'delay', value: 25 }],
+    },
+  ];
   const caps = new Map<number, GxCapabilities>([
+    [0, { feature: 0, subMask: 3 }],
+    [1, { feature: 1, subMask: 3, rates: [...capabilities.reportRates] }],
+    [2, { feature: 2, subMask: 3, values: [...capabilities.cpi.presets!] }],
+    [3, { feature: 3, subMask: 63, maxProfiles: capabilities.profileCount, maxNameBytes: 32 }],
+    [4, { feature: 4, subMask: 3, controlCount: 5, actionMask: 0x7ff }],
     [
-      1,
+      5,
       {
-        feature: 1,
-        cpiMin: capabilities.cpi.min,
-        cpiMax: capabilities.cpi.max,
-        cpiStep: capabilities.cpi.step,
-        maxStages: capabilities.cpi.maxStages,
-        independentXY: capabilities.cpi.independentAxes,
-        controlCount: 5,
-        actionMask: 0x3fff,
-        rates: [...capabilities.reportRates],
-      },
-    ],
-    [3, { feature: 3, maxProfiles: capabilities.profileCount, maxNameBytes: 32 }],
-    [
-      4,
-      {
-        feature: 4,
-        maxCount: capabilities.macros.maxCount,
-        maxActions: capabilities.macros.maxActionsPerMacro,
-        totalBytes: capabilities.macros.totalStorageBytes,
+        feature: 5,
+        subMask: 7,
+        maxCount: 4,
+        maxActions: 32,
+        totalBytes: 1536,
         repeatMask: compact ? 7 : 15,
         maxDelayMs: 65535,
         opcodeMask: 0x7e,
       },
     ],
-    [5, { feature: 5, zones: 1, effectMask: compact ? 7 : 31, speedMin: 0, speedMax: 100 }],
     [
       6,
       {
         feature: 6,
-        featureFlags: compact ? 19 : 31,
+        subMask: 127,
+        zones: 1,
+        effectMask: compact ? 7 : 31,
+        speedMin: 1,
+        speedMax: 1000,
+      },
+    ],
+    [
+      7,
+      {
+        feature: 7,
+        subMask: compact ? 39 : 63,
         lodValues: capabilities.sensor.liftOffDistances.map((n) => n * 1000),
         debounceMin: capabilities.sensor.debounce.min,
         debounceMax: capabilities.sensor.debounce.max,
         debounceStep: 1,
       },
     ],
-    [7, { feature: 7, wakeSources: 7, timeoutMaxSeconds: 86400 }],
   ]);
+
   return {
     info: {
       uid: new TextEncoder().encode(compact ? 'GX83-M2-009C71E2' : 'GX83-M1-00A4F21C'),
       firmwareVersion: 0x01000000,
       hardwareVersion: compact ? 3 : 2,
       kind: 1,
-      previewSupported: true,
-      featureMask: 0x7d,
+      featureMask: 0xff,
     },
     capabilities,
     caps,
     ram,
-    flash: cloneMouseConfiguration(ram),
+    battery: { percent: 255, charge: 0 },
   };
 }
-const mutations = new Set<number>([
-  0x22, 0x23, 0x24, 0x25, 0x26, 0x31, 0x33, 0x35, 0x37, 0x43, 0x45, 0x51, 0x53, 0x55,
-]);
 
 /** Firmware simulator at the HID boundary: no direct configuration calls from the host. */
-export function createGxSimulator(options: { persist?: () => Promise<void> } = {}) {
+export function createGxSimulator(
+  options: { access?: Partial<NonNullable<MouseCapabilities['access']>> } = {},
+) {
   const mice = new Map<number, SimMouse>([
     [1, seed(1)],
     [2, seed(2)],
   ]);
+  const accessKeys = [
+    'battery',
+    'rate',
+    'cpi',
+    'profiles',
+    'buttons',
+    'macros',
+    'lighting',
+    'sensor',
+  ] as const;
+  for (const mouse of mice.values()) {
+    for (const [featureId, key] of accessKeys.entries()) {
+      const cap = mouse.caps.get(featureId)!;
+      cap.subMask = options.access?.[key] ?? cap.subMask;
+      if (!cap.subMask) mouse.caps.delete(featureId);
+    }
+    mouse.info = {
+      ...mouse.info,
+      featureMask: [...mouse.caps.keys()].reduce((mask, id) => mask | (1 << id), 0),
+    };
+  }
   const dongleInfo: GxDeviceInfo = {
     uid: new TextEncoder().encode('GX83-DG-00000001'),
     firmwareVersion: 0x01000000,
     hardwareVersion: 1,
     kind: 3,
-    previewSupported: false,
     featureMask: 0,
   };
   let active = false;
   let unplug = () => {};
   const state = (mouse: SimMouse) => ({
-    state: 0,
-    dirty: !equalMouseConfigurations(mouse.ram, mouse.flash),
     activeProfile: numericId(mouse.ram.activeProfileId, 'profile'),
-    storedActiveProfile: numericId(mouse.flash.activeProfileId, 'profile'),
   });
-  const save = async (mouse: SimMouse) => {
-    try {
-      await options.persist?.();
-    } catch {
-      fail(6);
-    }
-    mouse.flash = cloneMouseConfiguration(mouse.ram);
-  };
   const getProfile = (config: MouseConfiguration, id: number): MouseProfile =>
     config.profiles.find((p) => numericId(p.id, 'profile') === id) ?? fail(8);
   const macroMetadata = (config: MouseConfiguration, id: number) => {
@@ -220,7 +226,7 @@ export function createGxSimulator(options: { persist?: () => Promise<void> } = {
     const { command, target } = request;
     if (command === Command.GET_PROTOCOL_VERSION) {
       if (target !== 0 && !mice.has(target)) fail(8);
-      return { major: 1, minor: 0 };
+      return { major: 3, minor: 0 };
     }
     if (command === Command.GET_INFO)
       return target === 0 ? dongleInfo : (mice.get(target) ?? fail(8)).info;
@@ -236,22 +242,45 @@ export function createGxSimulator(options: { persist?: () => Promise<void> } = {
         })),
       ].slice(request.args.startIndex, request.args.startIndex + 3);
     }
-    if (command === Command.GET_STATE && target === 0)
-      return { state: 0, dirty: false, activeProfile: 0, storedActiveProfile: 0 };
+    if (command === Command.GET_STATE && target === 0) return { activeProfile: 0 };
     const mouse = mice.get(target) ?? fail(8);
     if (command === Command.GET_CAPS) return mouse.caps.get(request.args.feature) ?? fail(4);
     if (command === Command.GET_STATE) return state(mouse);
-    if (command === Command.SYNC_FLASH) {
-      await save(mouse);
-      return;
+    const permissions: Partial<Record<number, [number, number]>> = {
+      0x20: [3, 0],
+      0x21: [3, 0],
+      0x22: [3, 1],
+      0x23: [3, 2],
+      0x24: [3, 3],
+      0x25: [3, 4],
+      0x26: [3, 5],
+      0x30: [1, 0],
+      0x31: [1, 1],
+      0x32: [2, 0],
+      0x33: [2, 1],
+      0x36: [4, 0],
+      0x37: [4, 1],
+      0x40: [5, 0],
+      0x41: [5, 1],
+      0x42: [5, 1],
+      0x43: [5, 1],
+      0x44: [5, 0],
+      0x45: [5, 2],
+      0x46: [5, 1],
+      0x50: [6, 0],
+      0x52: [7, 0],
+    };
+    const permission = permissions[command];
+    if (permission && !((mouse.caps.get(permission[0])?.subMask ?? 0) & (1 << permission[1])))
+      fail(4);
+    if (command === Command.GET_BATTERY) {
+      const mask = mouse.caps.get(0)?.subMask ?? fail(4);
+      return {
+        percent: mask & 1 ? mouse.battery.percent : 255,
+        charge: mask & 2 ? mouse.battery.charge : 0,
+      };
     }
-    const args = request.args;
-    const source = args && 'source' in args ? args.source : 0;
-    const config = mutations.has(command)
-      ? cloneMouseConfiguration(mouse.ram)
-      : source
-        ? mouse.flash
-        : mouse.ram;
+    const config = cloneMouseConfiguration(mouse.ram);
     let result: unknown;
     switch (request.command) {
       case Command.LIST_PROFILES:
@@ -296,7 +325,7 @@ export function createGxSimulator(options: { persist?: () => Promise<void> } = {
         break;
       case Command.RESET_DEFAULTS:
         if (!request.args.profile) {
-          const defaults = createDefaultConfiguration(mouse.capabilities);
+          const defaults = seed(target === 2 ? 2 : 1).ram;
           Object.assign(config, defaults);
         } else
           getProfile(config, request.args.profile).settings = createDefaultProfileSettings(
@@ -310,47 +339,13 @@ export function createGxSimulator(options: { persist?: () => Promise<void> } = {
         break;
       case Command.GET_CPI_STATE: {
         const s = getProfile(config, request.args.profile).settings;
-        return {
-          count: s.cpiStages.length,
-          active: s.cpiStages.findIndex((stage) => stage.id === s.activeCpiStage),
-          linkXY: s.linkCpiAxes,
-        };
+        return { active: s.cpiStages.findIndex((stage) => stage.id === s.activeCpiStage) };
       }
       case Command.SET_CPI_STATE: {
         const a = request.args,
           s = getProfile(config, a.profile).settings;
-        if (!a.count || a.count > mouse.capabilities.cpi.maxStages || a.active >= a.count) fail(3);
-        while (s.cpiStages.length < a.count)
-          s.cpiStages.push({
-            id: s.cpiStages.length + 1,
-            enabled: true,
-            x: mouse.capabilities.cpi.min,
-            y: mouse.capabilities.cpi.min,
-          });
-        s.cpiStages = s.cpiStages.slice(0, a.count);
+        if (a.active >= s.cpiStages.length) fail(3);
         s.activeCpiStage = a.active + 1;
-        s.linkCpiAxes = a.linkXY;
-        if (a.linkXY)
-          s.cpiStages.forEach((stage) => {
-            stage.y = stage.x;
-          });
-        break;
-      }
-      case Command.GET_CPI_STAGE: {
-        const a = request.args,
-          s = getProfile(config, a.profile).settings.cpiStages[a.index] ?? fail(8);
-        return { index: a.index, enabled: s.enabled, x: s.x, y: s.y };
-      }
-      case Command.SET_CPI_STAGE: {
-        const a = request.args,
-          s = getProfile(config, a.profile).settings;
-        if (!s.cpiStages[a.stage.index] || (s.linkCpiAxes && a.stage.x !== a.stage.y)) fail(3);
-        s.cpiStages[a.stage.index] = {
-          id: a.stage.index + 1,
-          enabled: a.stage.enabled,
-          x: a.stage.x,
-          y: a.stage.y,
-        };
         break;
       }
       case Command.GET_BUTTON: {
@@ -361,7 +356,11 @@ export function createGxSimulator(options: { persist?: () => Promise<void> } = {
       case Command.SET_BUTTON: {
         const a = request.args,
           id = buttonIds[a.control] ?? fail(8);
-        getProfile(config, a.profile).settings.buttons[a.control] = bindingFromWire(id, a.action);
+        getProfile(config, a.profile);
+        if (!id || !(0x7ff & (1 << a.action.kind))) fail(4);
+        if (a.action.kind === 8 && !mouse.capabilities.cpi.presets!.includes(a.action.arg0))
+          fail(3);
+        return;
         break;
       }
       case Command.GET_MACRO_INFO:
@@ -401,19 +400,9 @@ export function createGxSimulator(options: { persist?: () => Promise<void> } = {
           upload.offset !== upload.bytes.length
         )
           fail(7);
-        const a = upload.metadata;
-        const macro = {
-          id: `macro-${a.id}`,
-          name: a.name,
-          repeatMode: repeatModes[a.repeat]!,
-          repeatCount: a.repeat === 1 ? a.repeatCount : 1,
-          actions: macroFromWire(upload.bytes),
-        };
-        config.macros = [...config.macros.filter((m) => m.id !== macro.id), macro].sort(
-          (a, b) => numericId(a.id, 'macro') - numericId(b.id, 'macro'),
-        );
+        macroFromWire(upload.bytes);
         delete mouse.upload;
-        break;
+        return;
       }
       case Command.MACRO_READ: {
         const a = request.args,
@@ -422,46 +411,65 @@ export function createGxSimulator(options: { persist?: () => Promise<void> } = {
         return { id: a.id, offset: a.offset, data: bytes.slice(a.offset, a.offset + a.dataLength) };
       }
       case Command.MACRO_DELETE:
-        macroMetadata(config, request.args.id);
-        config.macros = config.macros.filter((m) => numericId(m.id, 'macro') !== request.args.id);
-        break;
+        if (request.args.id >= mouse.capabilities.macros.maxCount) fail(3);
+        return;
       case Command.MACRO_ABORT:
         if (mouse.upload?.metadata.id === request.args.id) delete mouse.upload;
         return;
       case Command.GET_LIGHTING:
         if (request.args.zone) fail(8);
-        return lightingToWire(getProfile(config, request.args.profile).settings.lighting);
+        getProfile(config, request.args.profile);
+        {
+          const mask = mouse.caps.get(6)!.subMask;
+          return {
+            enabled: Boolean(mask & 2),
+            effect: mask & 4 ? 1 : 0,
+            red: mask & 8 ? 100 : 0,
+            green: mask & 8 ? 230 : 0,
+            blue: mask & 8 ? 197 : 0,
+            brightness: mask & 16 ? 75 : 0,
+            speed: mask & 32 ? 500 : 0,
+            idleSeconds: mask & 64 ? 60 : 0,
+          };
+        }
       case Command.SET_LIGHTING:
+        if (request.args.writeMask & ~(mouse.caps.get(6)?.subMask ?? 0)) fail(4);
+        {
+          const { writeMask, lighting } = request.args;
+          const cap = mouse.caps.get(6)! as Extract<GxCapabilities, { feature: 6 }>;
+          if (writeMask & 4 && !(cap.effectMask & (1 << lighting.effect))) fail(4);
+          if (writeMask & 32 && (lighting.speed < cap.speedMin || lighting.speed > cap.speedMax))
+            fail(3);
+        }
         if (request.args.zone) fail(8);
-        getProfile(config, request.args.profile).settings.lighting = lightingFromWire(
-          request.args.lighting,
-        );
-        break;
-      case Command.GET_SENSOR: {
-        const s = getProfile(config, request.args.profile).settings.sensor;
-        return {
-          lodUm: Math.round(s.liftOffDistance * 1000),
-          flags:
-            Number(s.motionSync) | (Number(s.angleSnapping) << 1) | (Number(s.rippleControl) << 2),
-          debounceMs: s.debounceMs,
-        };
-      }
-      case Command.SET_SENSOR: {
-        const a = request.args;
-        getProfile(config, a.profile).settings.sensor = {
-          liftOffDistance: a.sensor.lodUm / 1000,
-          motionSync: Boolean(a.sensor.flags & 1),
-          angleSnapping: Boolean(a.sensor.flags & 2),
-          rippleControl: Boolean(a.sensor.flags & 4),
-          debounceMs: a.sensor.debounceMs,
-        };
-        break;
-      }
-      case Command.GET_POWER:
-        return config.power ?? fail(4);
-      case Command.SET_POWER:
-        config.power = { ...request.args };
-        break;
+        getProfile(config, request.args.profile);
+        return;
+      case Command.GET_SENSOR:
+        getProfile(config, request.args.profile);
+        {
+          const mask = mouse.caps.get(7)!.subMask;
+          return {
+            lodUm: mask & 2 ? 1000 : 0,
+            flags: mask & 4 ? 1 : 0,
+            debounceMs: mask & 32 ? 4 : 0,
+          };
+        }
+      case Command.SET_SENSOR:
+        if (request.args.writeMask & ~(mouse.caps.get(7)?.subMask ?? 0)) fail(4);
+        {
+          const { writeMask, sensor } = request.args;
+          const cap = mouse.caps.get(7)! as Extract<GxCapabilities, { feature: 7 }>;
+          if (writeMask & 2 && !cap.lodValues.includes(sensor.lodUm)) fail(3);
+          if (
+            writeMask & 32 &&
+            (sensor.debounceMs < cap.debounceMin ||
+              sensor.debounceMs > cap.debounceMax ||
+              (sensor.debounceMs - cap.debounceMin) % cap.debounceStep)
+          )
+            fail(3);
+        }
+        getProfile(config, request.args.profile);
+        return;
       default:
         fail(4);
     }
@@ -497,41 +505,20 @@ export function createGxSimulator(options: { persist?: () => Promise<void> } = {
             code = 0;
           try {
             const request = decodeRequest(frame);
-            const mouse = mice.get(request.target);
-            if (frame.flags & Flag.PREVIEW && !mouse?.info.previewSupported) fail(4);
             value = await handle(request);
-            if (mutations.has(frame.command) && !(frame.flags & Flag.PREVIEW))
-              await save(mouse ?? fail(8));
             emit(
               encodeResponse(
                 frame.command as GxCommand,
                 frame.seq,
                 value as GxResponse<GxCommand>,
                 0,
-                Boolean(frame.flags & 8),
               ),
             );
-            if ((mutations.has(frame.command) || frame.command === Command.SYNC_FLASH) && mouse)
-              emit(
-                encodeNotification({
-                  command: Command.CONFIG_CHANGED,
-                  target: request.target,
-                  data: state(mouse),
-                }),
-              );
             return;
           } catch (error) {
             code = error instanceof GxDeviceError ? error.code : 3;
           }
-          emit(
-            encodeResponse(
-              frame.command as GxCommand,
-              frame.seq,
-              undefined,
-              code,
-              Boolean(frame.flags & 8),
-            ),
-          );
+          emit(encodeResponse(frame.command as GxCommand, frame.seq, undefined, code));
         },
         async readFeature() {
           throw new Error('Feature reports are not used by the GX configuration protocol');
@@ -555,12 +542,22 @@ export function createGxSimulator(options: { persist?: () => Promise<void> } = {
         },
       });
     },
+    setBattery(target: number, value: { percent: number; charge: number }) {
+      if (
+        !Number.isInteger(value.percent) ||
+        (value.percent !== 255 && (value.percent < 0 || value.percent > 100)) ||
+        !Number.isInteger(value.charge) ||
+        value.charge < 0 ||
+        value.charge > 3
+      )
+        throw new Error('Invalid battery telemetry');
+      const mouse = mice.get(target) ?? fail(8);
+      mouse.battery = { ...value };
+    },
     powerCycle() {
       unplug();
-      for (const mouse of mice.values()) {
-        mouse.ram = cloneMouseConfiguration(mouse.flash);
-        delete mouse.upload;
-      }
+      mice.set(1, seed(1));
+      mice.set(2, seed(2));
     },
   };
 }

@@ -51,9 +51,9 @@ export function useDeviceRegistry<TConfiguration, TCapabilities>(
       const session = manager.getSession(uid);
       if (session) await perform(uid, () => session.refreshConfiguration(true));
     },
-    async resetConfiguration(uid: string) {
+    async resetConfiguration(uid: string, scope?: string) {
       const session = manager.getSession(uid);
-      if (session) await perform(uid, () => session.resetConfiguration());
+      if (session) await perform(uid, () => session.resetConfiguration(scope));
     },
     async saveConfiguration(uid: string) {
       const session = manager.getSession(uid);

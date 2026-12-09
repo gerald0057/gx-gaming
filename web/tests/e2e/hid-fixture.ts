@@ -4,14 +4,12 @@ import {
   Command,
   decodeFrame,
   decodeRequest,
-  encodeNotification,
   encodeResponse,
   encodeFrame,
-  Flag,
 } from '@gx-gaming/gx-protocol';
 
 // Only the browser's native HID boundary is replaced. Discovery, binary requests,
-// UID routing, RAM/Flash and the Vue UI all use the production code.
+// UID routing, RAM and command responses and the Vue UI all use the production code.
 export async function usbFixture(page: Page, { direct = false, mice = 2 } = {}) {
   const productId = direct ? 0x1002 : 0x1000;
   const simulator = createGxSimulator();
@@ -25,13 +23,7 @@ export async function usbFixture(page: Page, { direct = false, mice = 2 } = {}) 
   await page.exposeFunction('receiverOpen', async () => {
     await channel?.close();
     channel = simulator.openChannel();
-    channel.subscribe((report) => {
-      const frame = decodeFrame(report.data);
-      if (direct && frame.flags & Flag.NOTIFY) {
-        frame.payload[0] = 0;
-        replies.push(Array.from(encodeFrame(frame)));
-      } else replies.push(Array.from(report.data));
-    });
+    channel.subscribe((report) => replies.push(Array.from(report.data)));
     opens++;
   });
   await page.exposeFunction('receiverChooser', () => {
@@ -153,10 +145,6 @@ export async function usbFixture(page: Page, { direct = false, mice = 2 } = {}) 
       sessionStorage.removeItem('attached');
       hid.dispatchEvent(Object.assign(new Event('disconnect'), { device }));
     });
-    document.addEventListener('test-targets', (event) => {
-      const data = new DataView(Uint8Array.from((event as CustomEvent<number[]>).detail).buffer);
-      device.dispatchEvent(Object.assign(new Event('inputreport'), { reportId: 0, data }));
-    });
   }, productId);
   return {
     choose: () => {
@@ -170,13 +158,6 @@ export async function usbFixture(page: Page, { direct = false, mice = 2 } = {}) 
     choosers: () => choosers,
     plug: () => page.evaluate(() => document.dispatchEvent(new Event('test-plug'))),
     unplug: () => page.evaluate(() => document.dispatchEvent(new Event('test-unplug'))),
-    targetsChanged: () =>
-      page.evaluate(
-        (bytes) => document.dispatchEvent(new CustomEvent('test-targets', { detail: bytes })),
-        Array.from(
-          encodeNotification({ command: Command.TARGETS_CHANGED, target: 0, data: undefined }),
-        ),
-      ),
   };
 }
 
@@ -192,6 +173,6 @@ export async function connectedStudio(page: Page) {
   await connectFromChooser(page, usb);
   await expect(page.locator('#model')).toHaveText('GX Mouse');
   await page.locator('#scene').press('Enter');
-  await expect(page.getByLabel('灵敏度数值')).toBeVisible();
+  await expect(page.getByLabel('当前固定CPI')).toBeVisible();
   return usb;
 }

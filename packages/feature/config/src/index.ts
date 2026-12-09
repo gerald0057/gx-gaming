@@ -7,7 +7,7 @@ export interface ConfigurationService<T> {
   read(source?: 'ram' | 'flash'): Promise<T>;
   apply(value: T, options?: { preview?: boolean; base?: T }): Promise<void>;
   commit(value: T): Promise<T>;
-  reset?(options?: { preview?: boolean }): Promise<T>;
+  reset?(options?: { preview?: boolean; scope?: string }): Promise<T>;
 }
 
 export function createConfigurationService<T>(
@@ -21,7 +21,7 @@ export function createConfigurationService<T>(
   return {
     ...(protocol.reset
       ? {
-          reset: async (options?: { preview?: boolean }) =>
+          reset: async (options?: { preview?: boolean; scope?: string }) =>
             checkedCopy(await protocol.reset!(options)),
         }
       : {}),

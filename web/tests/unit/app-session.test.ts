@@ -165,7 +165,7 @@ describe('orbit session selection', () => {
     try {
       await nextTick();
       authorized = [keyboard];
-      changed!();
+      await changed!();
       await nextTick();
       expect(wrapper.get('#scene').attributes('data-device')).toBe('GX Headset');
       await wrapper.get('.connect-orbit').trigger('click');

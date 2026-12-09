@@ -1,6 +1,8 @@
 # GX 公版网驱方案
 
-更新：2026-12-03。协议文档：[GX HID 配置协议 V1.0-draft.5](../../protocol/hid-protocol-v1.md)。
+> 历史方案。当前执行范围以[GX HID 3.0](../../protocol/hid-protocol-v3.md)为准；下文保存／预览及完整电源配置不属于当前接入。
+
+更新：2026-12-03。原始版本为V1.0-draft.5；现行版本见[GX HID 3.0](../../protocol/hid-protocol-v3.md)。
 
 ## 配置协议
 

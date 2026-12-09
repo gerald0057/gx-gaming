@@ -21,6 +21,8 @@ import { sessionLight } from '../features/orbit/studio-light';
 import '../features/orbit/driver.css';
 
 const props = defineProps<{ driver?: AppDriver; previewOnly?: boolean }>();
+const communicationTest =
+  !props.previewOnly && new URLSearchParams(location.search).get('usb-loopback') === '1';
 function entryRoute() {
   const value = readOrbitRoute(new URL(location.href));
   return props.previewOnly ? { ...value, instance: '', advanced: null } : value;
@@ -68,6 +70,7 @@ const selected = computed(() => instances.value.find((s) => s.device.id === rout
 const ready = computed(() =>
   selected.value?.connectionState === 'ready' ? selected.value : undefined,
 );
+const commandSession = computed(() => ready.value?.configurationPersistence === 'none');
 function instanceDevice(s: MouseDeviceSession) {
   return { ...s.device, name: productForDevice(s.device)?.name ?? s.device.name };
 }
@@ -98,6 +101,18 @@ const lights = computed(() =>
 
 const connectionOpen = ref(false);
 const busy = ref(false);
+const rediscovering = ref(false);
+async function rediscover() {
+  rediscovering.value = true;
+  notice.value = '';
+  try {
+    await driver.rediscover();
+  } catch (error) {
+    notice.value = error instanceof Error ? error.message : String(error);
+  } finally {
+    rediscovering.value = false;
+  }
+}
 const pairError = ref('');
 const notice = ref('');
 const connectionLabel = computed(() => {
@@ -281,6 +296,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
+  <aside v-if="communicationTest || commandSession" class="loopback-banner" role="note">
+    <strong>USB 通信联调 · 协议 3.0</strong> · Profile、回报率和固定 CPI 使用当前 RAM 状态。
+    改键、宏、灯效和 Sensor 仅打印，GET 返回固定测试值；编辑值不代表硬件已应用。未接入 Flash
+    持久化。
+  </aside>
   <DeviceOrbit
     ref="orbit"
     :product="route.product"
@@ -303,6 +323,15 @@ onBeforeUnmount(() => {
       >
         <span v-if="deviceCount || presence.waiting" class="status-dot"></span>
         {{ connectionLabel }}
+      </button>
+      <button
+        v-if="presence.waiting || registry.connectedCount.value"
+        :disabled="busy || rediscovering"
+        type="button"
+        class="connect-orbit"
+        @click="rediscover"
+      >
+        重新发现鼠标
       </button>
     </template>
     <template v-if="route.studio">
@@ -332,13 +361,27 @@ onBeforeUnmount(() => {
           {{ shortUid(selected.device.uid, instanceUids) }}</span
         >
         <span v-if="ready" role="status">{{
-          ready.conflicted
-            ? '草稿待确认'
-            : ready.saving
-              ? '写入中'
-              : ready.dirty
-                ? '待保存'
-                : '设备已同步'
+          commandSession
+            ? ready.errorMessage
+              ? '命令失败'
+              : ready.saving
+                ? '命令传输中'
+                : ready.commandAcknowledged
+                  ? '命令已应答'
+                  : '设备已读取'
+            : ready.conflicted
+              ? '草稿待确认'
+              : ready.saving
+                ? communicationTest
+                  ? '模拟数据传输中'
+                  : '写入中'
+                : ready.dirty
+                  ? communicationTest
+                    ? '模拟快照待同步'
+                    : '待保存'
+                  : communicationTest
+                    ? '模拟快照已同步'
+                    : '设备已同步'
         }}</span>
       </div>
       <template v-if="!previewOnly && ready && product.kind === 'mouse'">
@@ -356,13 +399,16 @@ onBeforeUnmount(() => {
             :write-mode="ready.writeMode"
             :preview-supported="ready.previewSupported"
             :conflicted="ready.conflicted"
+            :communication-test="communicationTest"
+            :configuration-persistence="ready.configurationPersistence"
+            :status="ready.status"
             :active-module="route.advanced"
             @update="edit"
             @select-module="setModule"
             @save="registry.saveConfiguration(ready!.device.uid)"
             @write-mode="registry.setWriteMode(ready!.device.uid, $event)"
             @reload="registry.refreshConfiguration(ready!.device.uid)"
-            @reset="registry.resetConfiguration(ready!.device.uid)"
+            @reset="registry.resetConfiguration(ready!.device.uid, $event)"
             @disconnect="disconnect(ready!.device.uid)"
           />
         </template>
@@ -376,7 +422,17 @@ onBeforeUnmount(() => {
             @update="edit"
             @advanced="setModule('performance')"
           />
-          <div class="session-actions">
+          <div v-if="commandSession" class="session-actions">
+            <p>扩展项仅打印；编辑值是本地测试输入，重新读取可查看设备返回值。</p>
+            <button
+              type="button"
+              :disabled="ready.saving"
+              @click="registry.refreshConfiguration(ready.device.uid)"
+            >
+              重新读取
+            </button>
+          </div>
+          <div v-else class="session-actions">
             <label
               >写入方式
               <select
@@ -392,8 +448,12 @@ onBeforeUnmount(() => {
                   )
                 "
               >
-                <option value="immediate">立即保存</option>
-                <option value="preview" :disabled="!ready.previewSupported">预览后保存</option>
+                <option value="immediate">
+                  {{ communicationTest ? '更新两份模拟快照' : '立即保存' }}
+                </option>
+                <option value="preview" :disabled="!ready.previewSupported">
+                  {{ communicationTest ? '仅更新模拟RAM' : '预览后保存' }}
+                </option>
               </select></label
             >
             <button
@@ -402,7 +462,7 @@ onBeforeUnmount(() => {
               :disabled="ready.saving || (!ready.dirty && !ready.conflicted)"
               @click="registry.saveConfiguration(ready.device.uid)"
             >
-              保存到设备
+              {{ communicationTest ? '同步测试快照' : '保存到设备' }}
             </button>
             <button
               v-if="ready.conflicted || ready.errorMessage"

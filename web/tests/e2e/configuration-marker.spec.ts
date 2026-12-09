@@ -39,13 +39,13 @@ test('the ready mouse has a steady floor marker and its model and sliders open t
     .not.toBe('none');
   expect(await marker.boundingBox()).toEqual(floor);
   await page.mouse.click(body.x, body.y);
-  await expect(page.getByLabel('灵敏度数值')).toBeVisible();
+  await expect(page.getByLabel('当前固定CPI')).toBeVisible();
   const instance = new URL(page.url()).searchParams.get('instance');
   expect(instance).toBeTruthy();
   await page.getByRole('button', { name: '返回', exact: true }).click();
   await expect(glyph).toBeVisible();
   await glyph.click();
-  await expect(page.getByLabel('灵敏度数值')).toBeVisible();
+  await expect(page.getByLabel('当前固定CPI')).toBeVisible();
   expect(new URL(page.url()).searchParams.get('instance')).toBe(instance);
   await expect(marker).toBeHidden();
   await page.getByRole('button', { name: '返回', exact: true }).click();
@@ -84,7 +84,7 @@ test.describe('touch with reduced motion and image fallback', () => {
     await glyph.tap();
     await page.getByRole('tab', { name: '灯光' }).click();
     await page.getByRole('button', { name: '关闭', exact: true }).click();
-    await expect(page.getByText('设备已同步', { exact: true })).toBeVisible();
+    await expect(page.getByText('命令已应答', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: '返回', exact: true }).click();
     await expect(scene.locator('[data-projection="0"] .poster-lamps')).toHaveCSS(
       '--light-level',

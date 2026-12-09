@@ -152,7 +152,11 @@ export function createAppDriver(
         });
         if (disposed || links.get(id) !== link || session.getSnapshot().connectionState !== 'ready')
           throw new Error('设备连接已中断，请重新选择。');
-        if (recovered && (recovered.dirty || recovered.conflicted)) {
+        if (
+          session.getSnapshot().configurationPersistence !== 'none' &&
+          recovered &&
+          (recovered.dirty || recovered.conflicted)
+        ) {
           session.restoreDraft(recovered.configuration);
           if (recovered.writeMode !== 'preview' || session.getSnapshot().previewSupported)
             session.setWriteMode(recovered.writeMode);
@@ -208,17 +212,6 @@ export function createAppDriver(
       let disconnected = false;
       try {
         if (disposed) throw new Error('连接已关闭。');
-        client.subscribe((event) => {
-          if (event.command !== Command.TARGETS_CHANGED) return;
-          // The old target addresses are invalid. Reopen after the HID channel releases its lease.
-          void (async () => {
-            await client.close();
-            await opening.get(id)?.catch(() => {});
-            await resume(id);
-          })().catch((error) => {
-            if (!disposed) onError(errorMessage(error));
-          });
-        });
         client.onDisconnect(() => {
           disconnected = true;
           if (links.get(id)?.client !== client) return;
@@ -248,6 +241,12 @@ export function createAppDriver(
     })().finally(() => opening.delete(id));
     opening.set(id, operation);
     return operation;
+  }
+  let connectionQueue = Promise.resolve();
+  function queueConnection(work: () => Promise<void>) {
+    const next = connectionQueue.then(work);
+    connectionQueue = next.catch(() => {});
+    return next;
   }
   async function connectSource(id: string): Promise<ConnectionResult> {
     const device = sources.get(id);
@@ -301,26 +300,40 @@ export function createAppDriver(
       initialized = true;
       onPresence = presence;
       onError = error;
-      let generation = 0;
       async function scan() {
         if (!host.supported || !host.authorizedDevices || disposed) return;
-        const current = ++generation;
         try {
           const all = await host.authorizedDevices();
-          if (current !== generation || disposed) return;
-          const previous = new Set(sources.keys());
+          if (disposed) return;
           sources.clear();
           for (const device of all) if (identify(device)) sources.set(device.id, device);
           for (const id of recognized.keys()) if (!sources.has(id)) recognized.delete(id);
           if (!sources.has(targetSource)) targetSource = '';
           publish();
-          for (const id of sources.keys()) if (!previous.has(id)) await resume(id);
+          for (const id of selected.keys()) if (!links.has(id)) await resume(id);
         } catch (cause) {
           if (!disposed) onError(errorMessage(cause));
         }
       }
-      stopDiscovery = host.onDevicesChanged?.(scan) ?? (() => {});
-      await scan();
+      const requestScan = () => queueConnection(scan);
+      stopDiscovery = host.onDevicesChanged?.(requestScan) ?? (() => {});
+      await requestScan();
+    },
+    rediscover() {
+      return queueConnection(async () => {
+        for (const id of selected.keys()) {
+          if (!sources.has(id) || disposed) continue;
+          await opening.get(id);
+          const link = links.get(id);
+          await Promise.all(
+            [...attaching.values()]
+              .filter((item) => item.link === link)
+              .map((item) => item.task.catch(() => {})),
+          );
+          await link?.client.close();
+          await resume(id);
+        }
+      });
     },
     async pair(): Promise<ConnectionResult> {
       if (disposed || !host.supported) throw new Error('请使用支持设备连接的浏览器打开此页面。');

@@ -48,7 +48,7 @@ test('connected lighting, assignments, profiles and device modules remain reacha
   await page.getByRole('button', { name: 'Back side', exact: true }).click();
   await expect(page.locator('#button-action')).toHaveValue('forward');
   await page.getByRole('button', { name: /03 Macros/ }).click();
-  await expect(page.getByText('Quick Command', { exact: true })).toBeVisible();
+  await expect(page.getByText('Test', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: /04 RGB/ }).click();
   await expect(page.locator('#lighting-brightness')).toHaveValue('40');
   await page.getByRole('button', { name: /05 Profiles/ }).click();
@@ -57,14 +57,14 @@ test('connected lighting, assignments, profiles and device modules remain reacha
   await expect(page.getByText('475838332d4d312d3030413446323143', { exact: true })).toBeVisible();
 });
 
-test('uses the existing write modes, reset/read controls and old device deep links', async ({
-  page,
-}) => {
+test('preserves fixed CPI, RAM settings and old device deep links', async ({ page }) => {
   await connectedStudio(page);
+  await expect(page.getByLabel('灵敏度数值')).toHaveCount(0);
+  await expect(page.getByLabel('写入方式')).toHaveCount(0);
   await page.getByRole('button', { name: /高级设置/ }).click();
   await page.getByRole('button', { name: '500 Hz', exact: true }).click();
   await expect(page.getByRole('button', { name: '500 Hz', exact: true })).toHaveClass(/is-active/);
-  await expect(page.getByText('SYNCED', { exact: true })).toBeVisible();
+  await expect(page.getByText('命令已应答', { exact: true })).toBeVisible();
   // A deep link locates an instance. It cannot grant authority to reopen it.
   await page.goto('./#/devices/mouse/gx-475838332d4d312d3030413446323143/device');
   await expect(
@@ -76,10 +76,7 @@ test('uses the existing write modes, reset/read controls and old device deep lin
     .getByRole('dialog')
     .getByRole('button', { name: /^GX Mouse/ })
     .click();
-  const sleep = page.getByRole('spinbutton', { name: 'Sleep timeout (seconds)', exact: true });
-  await expect(sleep).toHaveValue('300');
-  await page.getByRole('checkbox', { name: 'Sleep timeout (seconds) never' }).check();
-  await expect(sleep).toBeDisabled();
+  await expect(page.getByTestId('battery-status')).toContainText('电量未知');
   await expect(page.getByRole('button', { name: 'RELOAD DEVICE', exact: true })).toBeVisible();
 });
 

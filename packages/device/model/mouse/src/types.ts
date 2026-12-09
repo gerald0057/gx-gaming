@@ -90,14 +90,18 @@ export interface MouseMacro {
   actions: MouseMacroAction[];
 }
 
-export interface MousePowerSettings {
-  idleSeconds: number;
-  sleepSeconds: number;
-  wakeSources: number;
-  ledOffSeconds: number;
-}
-
 export interface MouseCapabilities {
+  /** GX access masks; absent on generic device definitions. Query bit0 means device readback is available. */
+  access?: {
+    battery: number;
+    rate: number;
+    cpi: number;
+    profiles: number;
+    buttons: number;
+    macros: number;
+    lighting: number;
+    sensor: number;
+  };
   previewSupported?: boolean;
   profileNameMaxBytes?: number;
   macroActionTypes?: readonly MacroActionType[];
@@ -105,8 +109,11 @@ export interface MouseCapabilities {
   supportedActions?: readonly MouseBindingAction[];
   profileManagement?: boolean;
   lightingSpeed?: { min: number; max: number };
-  power?: { wakeSources: number; timeoutMaxSeconds: number };
+  battery?: boolean;
+  commandTestFeatures?: readonly ('buttons' | 'macros' | 'lighting' | 'sensor')[];
   cpi: {
+    editable?: boolean;
+    presets?: readonly number[];
     min: number;
     max: number;
     step: number;
@@ -135,7 +142,6 @@ export interface MouseCapabilities {
 }
 
 export interface MouseConfiguration {
-  power?: MousePowerSettings;
   activeProfileId: string;
   profiles: MouseProfile[];
   macros: MouseMacro[];

@@ -36,17 +36,17 @@ export const createDefaultProfileSettings = (
   requestedRate = 1000,
 ): MouseProfileSettings => {
   const { cpi, sensor } = capabilities;
-  const values = [400, 800, 1600, 3200, 6400]
+  const values = [...(cpi.presets ?? [400, 800, 1600, 3200, 6400])]
     .filter((value) => value >= cpi.min && value <= cpi.max && (value - cpi.min) % cpi.step === 0)
     .slice(0, cpi.maxStages);
-  if (values.length === 0) values.push(cpi.min);
+  if (values.length === 0 && capabilities.access?.cpi !== 0) values.push(cpi.min);
   const stages = createDefaultCpiStages(values);
   const reportRate = capabilities.reportRates.includes(requestedRate)
     ? requestedRate
-    : (capabilities.reportRates[0] ?? 125);
+    : (capabilities.reportRates[0] ?? (capabilities.access ? 0 : 125));
   return {
     cpiStages: stages,
-    activeCpiStage: stages[Math.min(2, stages.length - 1)]!.id,
+    activeCpiStage: stages[cpi.editable === false ? 0 : Math.min(2, stages.length - 1)]?.id ?? 0,
     linkCpiAxes: true,
     reportRate,
     sensor: {
@@ -91,16 +91,6 @@ export const createDefaultConfiguration = (
     activeProfileId: profiles[0]!.id,
     profiles,
     macros: [],
-    ...(capabilities.power
-      ? {
-          power: {
-            idleSeconds: 0xffffffff,
-            sleepSeconds: 0xffffffff,
-            wakeSources: 0,
-            ledOffSeconds: 0xffffffff,
-          },
-        }
-      : {}),
   };
 };
 
@@ -120,7 +110,6 @@ const cloneMacro = (macro: MouseMacro): MouseMacro => ({
 });
 
 export const cloneMouseConfiguration = (configuration: MouseConfiguration): MouseConfiguration => ({
-  ...(configuration.power ? { power: { ...configuration.power } } : {}),
   activeProfileId: configuration.activeProfileId,
   profiles: configuration.profiles.map((profile) => ({
     ...profile,

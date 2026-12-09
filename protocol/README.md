@@ -8,4 +8,4 @@ protocol/
 └── test-vectors/  固件、Web 和模拟器共享的黄金向量
 ```
 
-协议设计见 [USB 配置协议](../docs/architecture/usb-protocol.md)。
+现行协议、报文向量及联合契约统一见[网驱协议索引](../docs/protocol/README.md)。本目录的spec／test-vectors为目录规划，不是另一套生效规范。

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { allows } from './access';
 import { ref } from 'vue';
 import {
   cloneMouseConfiguration,
@@ -15,6 +16,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   update: [configuration: MouseConfiguration];
+  reset: [scope: string];
 }>();
 
 const importMessage = ref('');
@@ -72,6 +74,10 @@ const deleteProfile = (profileId: string): void => {
 };
 
 const resetProfile = (profileId: string): void => {
+  if (props.capabilities.access) {
+    emit('reset', profileId);
+    return;
+  }
   const defaultRate = props.capabilities.reportRates.includes(1000)
     ? 1000
     : (props.capabilities.reportRates[0] ?? 125);
@@ -131,7 +137,7 @@ const eventValue = (event: Event): string => (event.target as HTMLInputElement).
     <div class="mouse-panel__intro">
       <div>
         <span class="mouse-panel__eyebrow">05 / PROFILES</span>
-        <h3>Onboard memory</h3>
+        <h3>{{ capabilities.access ? 'RAM Profiles' : 'Onboard memory' }}</h3>
       </div>
       <p>
         {{ configuration.profiles.length }} / {{ capabilities.profileCount }} SLOTS ·
@@ -139,6 +145,7 @@ const eventValue = (event: Event): string => (event.target as HTMLInputElement).
       </p>
     </div>
 
+    <p v-if="!allows(capabilities, 'profiles', 0)" role="note">未查询 · 本地测试输入</p>
     <div class="profile-grid">
       <article
         v-for="(profile, index) in configuration.profiles"
@@ -153,6 +160,7 @@ const eventValue = (event: Event): string => (event.target as HTMLInputElement).
         <input
           class="profile-card__name"
           type="text"
+          :disabled="!allows(capabilities, 'profiles', 2)"
           :value="profile.name"
           :aria-label="`Profile ${index + 1} name`"
           @change="renameProfile(profile.id, eventValue($event))"
@@ -173,21 +181,33 @@ const eventValue = (event: Event): string => (event.target as HTMLInputElement).
           <button
             class="mouse-button"
             type="button"
-            :disabled="profile.id === configuration.activeProfileId"
+            :disabled="
+              !allows(capabilities, 'profiles', 4) || profile.id === configuration.activeProfileId
+            "
             @click="activateProfile(profile.id)"
           >
             ACTIVATE
           </button>
-          <button class="mouse-button" type="button" @click="duplicateProfile(profile.id)">
+          <button
+            class="mouse-button"
+            type="button"
+            :disabled="!allows(capabilities, 'profiles', 1) || !allows(capabilities, 'profiles', 4)"
+            @click="duplicateProfile(profile.id)"
+          >
             COPY
           </button>
-          <button class="mouse-button" type="button" @click="resetProfile(profile.id)">
+          <button
+            class="mouse-button"
+            type="button"
+            :disabled="!allows(capabilities, 'profiles', 5)"
+            @click="resetProfile(profile.id)"
+          >
             RESET
           </button>
           <button
             class="mouse-button mouse-button--danger"
             type="button"
-            :disabled="configuration.profiles.length <= 1"
+            :disabled="!allows(capabilities, 'profiles', 3) || configuration.profiles.length <= 1"
             @click="deleteProfile(profile.id)"
           >
             DELETE
@@ -198,7 +218,11 @@ const eventValue = (event: Event): string => (event.target as HTMLInputElement).
       <button
         class="profile-add"
         type="button"
-        :disabled="configuration.profiles.length >= capabilities.profileCount"
+        :disabled="
+          !allows(capabilities, 'profiles', 1) ||
+          !allows(capabilities, 'profiles', 4) ||
+          configuration.profiles.length >= capabilities.profileCount
+        "
         @click="duplicateProfile(configuration.activeProfileId)"
       >
         <span>＋</span>
@@ -206,7 +230,7 @@ const eventValue = (event: Event): string => (event.target as HTMLInputElement).
       </button>
     </div>
 
-    <div class="profile-transfer">
+    <div v-if="!capabilities.access" class="profile-transfer">
       <div>
         <span class="mouse-card__label">PORTABLE CONFIGURATION</span>
         <p>Export or import all profiles, macros and bindings as a versioned JSON package.</p>

@@ -3,17 +3,14 @@ import { integer } from './binary.js';
 import { Flag, decodeFrame, type GxFrame } from './frame.js';
 import {
   GxDeviceError,
-  decodeNotification,
   decodeResponse,
   encodeRequest,
   type GxCommand,
-  type GxNotification,
   type GxRequest,
   type GxResponse,
 } from './commands.js';
 
 export interface GxRequestOptions {
-  preview?: boolean;
   guard?: () => void;
 }
 export interface GxTarget {
@@ -26,7 +23,6 @@ export interface GxTarget {
 }
 export interface GxClient {
   target(id: number): GxTarget;
-  subscribe(listener: (event: GxNotification) => void): () => void;
   onDisconnect(listener: (error: Error) => void): () => void;
   close(): Promise<void>;
 }
@@ -48,7 +44,6 @@ export function createGxClient(
     | {
         command: number;
         seq: number;
-        preview: boolean;
         sent: boolean;
         response?: GxFrame;
         resolve: (frame: GxFrame) => void;
@@ -58,7 +53,6 @@ export function createGxClient(
     | undefined;
   let offInput = () => {},
     offDisconnect = () => {};
-  const observers = new Set<(event: GxNotification) => void>();
   const disconnects = new Set<(error: Error) => void>();
   const stop = (error: Error) => {
     if (stopped) return;
@@ -70,7 +64,6 @@ export function createGxClient(
       pending.reject(error);
       pending = undefined;
     }
-    observers.clear();
     for (const fn of [...disconnects]) {
       try {
         fn(error);
@@ -92,31 +85,12 @@ export function createGxClient(
     if (report.type !== 'input' || report.id !== 0 || report.data[0] !== 0xa5 || stopped) return;
     try {
       const frame = decodeFrame(report.data);
-      if (frame.flags & Flag.NOTIFY) {
-        if (![0x80, 0x81, 0x82].includes(frame.command)) return;
-        const event = decodeNotification(frame);
-        const recipients = [...observers];
-        if (event.command === 0x82)
-          stop(
-            new Error(
-              'Receiver targets changed; reconnect and verify device UIDs before continuing',
-            ),
-          );
-        for (const fn of recipients) {
-          try {
-            fn(structuredClone(event));
-          } catch {
-            /* Isolated observer. */
-          }
-        }
-      } else if (
+      if (
         frame.flags & Flag.RESP &&
         pending &&
         frame.command === pending.command &&
         frame.seq === pending.seq
       ) {
-        if (Boolean(frame.flags & Flag.PREVIEW) !== pending.preview)
-          throw new Error('Response PREVIEW does not match request');
         pending.response = frame;
         complete();
       }
@@ -130,7 +104,6 @@ export function createGxClient(
       pending = {
         command: data[1]!,
         seq: data[2]!,
-        preview: Boolean(data[3]! & 8),
         sent: false,
         resolve,
         reject,
@@ -167,15 +140,14 @@ export function createGxClient(
         ): Promise<GxResponse<C>> {
           if (stopped) throw stopped;
           requestOptions.guard?.();
-          const preview = requestOptions.preview ?? false;
           const copy = structuredClone(args);
-          encodeRequest(command, 0, id, copy, preview); // Validate before joining the I/O queue.
+          encodeRequest(command, 0, id, copy); // Validate before joining the I/O queue.
           const result = tail.then(async () => {
             if (stopped) throw stopped;
             requestOptions.guard?.();
             const seq = sequence;
             sequence = (sequence + 1) & 255;
-            const response = await exchange(encodeRequest(command, seq, id, copy, preview));
+            const response = await exchange(encodeRequest(command, seq, id, copy));
             requestOptions.guard?.();
             try {
               return decodeResponse(command, response.payload);
@@ -188,13 +160,6 @@ export function createGxClient(
           tail = result.catch(() => {});
           return result;
         },
-      };
-    },
-    subscribe(listener) {
-      if (stopped) throw stopped;
-      observers.add(listener);
-      return () => {
-        observers.delete(listener);
       };
     },
     onDisconnect(listener) {

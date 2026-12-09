@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" class="layers" width="1280" height="1120" viewBox="0 0 1280 1120" role="img" aria-labelledby="layered-architecture-proposal-title layered-architecture-proposal-desc" id="layered-architecture-proposal-root">
   <title id="layered-architecture-proposal-title">GX-Gaming 公版网驱分层架构</title>
-  <desc id="layered-architecture-proposal-desc">六层网驱保留完整配置和帧内写入控制，新业务采用固定帧与顺序 GET/SET，OTA 和 RF 沿用现有协议，HID 只负责传输及独占。</desc>
+  <desc id="layered-architecture-proposal-desc">六层网驱采用GX HID 3.0与两级能力裁剪；所有SET仅RAM预览，10独立保存；当前扩展配置仍打印测试，电量通知预留。OTA和RF保持独立原入口，网页尚未接入。HID只负责传输及独占。</desc>
   <defs>
       <style>#layered-architecture-proposal-root { --paper: #f5f5f5;
         --paper-2: #ececec;
@@ -62,8 +62,8 @@
   <rect width="1280" height="1120" fill="#f8fafc" />
   <rect x="40" y="136" width="136" height="800" rx="4" fill="#edf1f6" />
   <text class="formal-title" x="48" y="56">GX-Gaming 公版网驱分层架构</text>
-  <text class="formal-detail" x="48" y="88">帧内写入控制 · 能力发现 · OTA / RF 保留现有协议</text>
-  <text class="formal-path" x="1232" y="52" text-anchor="end">REV 08  /  2026-12-02</text>
+  <text class="formal-detail" x="48" y="88">GX HID 3.0 · 两级能力 · 电量通知预留 · 网页维护待接入</text>
+  <text class="formal-path" x="1232" y="52" text-anchor="end">REV 09  /  2026-12-04</text>
   <text class="formal-label" x="1232" y="88" text-anchor="end">依赖方向：由上至下</text>
   <line x1="40" y1="112" x2="1232" y2="112" stroke="#8092a6" />
   <text class="formal-level" x="60" y="168">L5</text>
@@ -86,7 +86,7 @@
   <text class="formal-label" x="60" y="932">PLATFORM</text>
   <rect class="formal-node" data-node-id="ui" x="208" y="136" width="1024" height="80" rx="4" fill="#ffffff" stroke="#8092a6" />
   <text class="formal-name" x="232" y="168" data-owner="ui">交互界面与框架绑定</text>
-  <text class="formal-detail" x="232" y="196" data-owner="ui">设备中心 · 按能力展示配置 · 写入与预览 · OTA / RF 工具 · Vue 绑定</text>
+  <text class="formal-detail" x="232" y="196" data-owner="ui">设备中心 · 能力裁剪 · 命令状态 · 电量查询 · Vue 绑定</text>
   <rect x="208" y="224" width="1024" height="24" rx="2" fill="#e5edf6" stroke="#9eb0c6" />
   <text class="formal-api" x="720" y="240" text-anchor="middle">DEVICE SERVICE API  ·  Snapshot / Configure / Upgrade / Test</text>
   <rect class="formal-node" data-node-id="device" x="208" y="256" width="1024" height="112" rx="4" fill="#edf1f6" stroke="#8092a6" />
@@ -100,18 +100,18 @@
   </g>
   <rect class="formal-node" data-node-id="config" x="208" y="400" width="384" height="120" rx="4" fill="#ffffff" stroke="#8092a6" />
   <text class="formal-name" x="232" y="432" data-owner="config">应用配置模块</text>
-  <text class="formal-detail" x="232" y="460" data-owner="config">鼠标 / 键盘 / 宏 / 灯效 / Profile</text>
-  <text class="formal-detail" x="232" y="488" data-owner="config">立即写入 / RAM 预览 / 同步 Flash</text>
+  <text class="formal-detail" x="232" y="460" data-owner="config">鼠标 / 宏 / 灯效 / Profile</text>
+  <text class="formal-detail" x="232" y="488" data-owner="config">SET 仅 RAM / 独立保存（待实现）</text>
   <text class="formal-path" x="232" y="508" data-owner="config">feature/config</text>
   <rect class="formal-node" data-node-id="ota" x="632" y="400" width="280" height="120" rx="4" fill="#ffffff" stroke="#8092a6" />
   <text class="formal-name" x="656" y="432" data-owner="ota">OTA 升级模块</text>
   <text class="formal-detail" x="656" y="460" data-owner="ota">ENTER_OTA、分块与校验</text>
-  <text class="formal-detail" x="656" y="488" data-owner="ota">私有命令与升级流程</text>
+  <text class="formal-detail" x="656" y="488" data-owner="ota">固件原入口；网页待接入</text>
   <text class="formal-path" x="656" y="508" data-owner="ota">feature/maintenance/ota</text>
   <rect class="formal-node" data-node-id="rf" x="936" y="400" width="296" height="120" rx="4" fill="#ffffff" stroke="#8092a6" />
   <text class="formal-name" x="960" y="432" data-owner="rf">RF 测试等私有模块</text>
   <text class="formal-detail" x="960" y="460" data-owner="rf">测试参数、启动 / 停止与统计</text>
-  <text class="formal-detail" x="960" y="488" data-owner="rf">独立命令与功能流程</text>
+  <text class="formal-detail" x="960" y="488" data-owner="rf">固件原入口；网页待接入</text>
   <text class="formal-path" x="960" y="508" data-owner="rf">feature/maintenance/rf-test</text>
   <rect class="formal-node" data-node-id="business" x="208" y="568" width="384" height="112" rx="4" fill="#ffffff" stroke="#8092a6" stroke-dasharray="5,4" />
   <text class="formal-name" x="232" y="600" data-owner="business">公版配置协议</text>
@@ -122,7 +122,7 @@
   <text class="formal-name" x="656" y="600" data-owner="maintenance">现有 OTA / RF 维护协议</text>
   <text class="formal-label" x="1208" y="600" data-owner="maintenance" text-anchor="end">稳定</text>
   <text class="formal-detail" x="656" y="628" data-owner="maintenance">原 FF / F0 / F1 与 SDK 命令；保持格式和校验，不重新封装</text>
-  <text class="formal-path" x="656" y="656" data-owner="maintenance">protocol/maintenance/{contracts,legacy}</text>
+  <text class="formal-path" x="656" y="656" data-owner="maintenance">packages/protocol/maintenance</text>
   <rect x="208" y="692" width="1024" height="24" rx="2" fill="#e5edf6" stroke="#9eb0c6" />
   <text class="formal-api" x="720" y="708" text-anchor="middle">REPORT CHANNEL API  ·  Input / Output / Feature Reports  ·  Events / Errors</text>
   <rect class="formal-node" data-node-id="hid" x="208" y="728" width="1024" height="104" rx="4" fill="#264c73" stroke="#264c73" />
@@ -137,6 +137,6 @@
   <text class="formal-label" x="48" y="1020">实例隔离：每设备独立能力、编辑与作业；同一物理链路共用事务队列及独占仲裁。</text>
   <text class="formal-label" x="48" y="1044">命令归属：ENTER_OTA 属于 OTA 功能模块，经维护协议发送；维护协议不依赖功能实现。</text>
   <text class="formal-label" x="48" y="1068">图例：虚线 = 可替换业务；窄条带 = 公开 API；连线 = 模块依赖。</text>
-  <text class="formal-path" x="48" y="1096">REV 08 · 简化配置 / 保留维护 · 2026-12-02</text>
+  <text class="formal-path" x="48" y="1096">REV 09 · 3.0 能力裁剪 / 维护预留 · 2026-12-04</text>
   <text class="formal-label" x="1232" y="1096" text-anchor="end">分层版式参考：Zephyr 官方架构图</text>
 </svg>

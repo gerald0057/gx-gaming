@@ -222,7 +222,26 @@ describe('supported device selection', () => {
       await t.driver.dispose();
     }
   });
-  it('opens only the chosen mouse and recovers its draft by UID without replaying it after a power cycle', async () => {
+  it('reopens a previously selected source after a rapid unplug and replug', async () => {
+    const t = singleMouseSources([receiver]);
+    try {
+      await t.driver.initialize();
+      await t.driver.connectSource(receiver.id);
+      const [original] = t.driver.manager.getSnapshots();
+      const channel = await t.open.mock.results[0]!.value;
+      await channel.close();
+      const unplugged = t.scan([]);
+      const replugged = t.scan([receiver]);
+      await Promise.all([unplugged, replugged]);
+      expect(t.open).toHaveBeenCalledTimes(2);
+      expect(t.driver.manager.getSnapshots()).toMatchObject([
+        { device: { uid: original!.device.uid }, connectionState: 'ready' },
+      ]);
+    } finally {
+      await t.driver.dispose();
+    }
+  });
+  it('opens only the chosen mouse and discards local command input on rediscovery', async () => {
     const t = setup([], [receiver]);
     try {
       await t.initialize();
@@ -233,28 +252,23 @@ describe('supported device selection', () => {
       await t.driver.selectTarget(receiver.id, first!.id);
       expect(t.driver.manager.getSnapshots().map((s) => s.device.uid)).toEqual([first!.id]);
       const previous = t.driver.manager.getSession(first!.id)!;
-      previous.setWriteMode('preview');
       const draft = previous.getSnapshot().configuration;
-      draft.profiles[0]!.settings.reportRate = 500;
+      draft.profiles[0]!.settings.lighting.brightness = 80;
       await previous.updateConfiguration(draft);
+      expect(previous.getSnapshot().configuration.profiles[0]!.settings.lighting.brightness).toBe(
+        80,
+      );
       await t.driver.connectSource(receiver.id);
       await t.driver.selectTarget(receiver.id, second!.id);
       expect(t.driver.manager.getSession(second!.id)!.getSnapshot().dirty).toBe(false);
-      t.simulator.powerCycle();
-      await (await t.open.mock.results[0]!.value).close();
-      await t.driver.connectSource(receiver.id);
-      await t.driver.selectTarget(receiver.id, first!.id);
+      await t.driver.rediscover();
       const recovered = t.driver.manager.getSession(first!.id)!;
-      expect(recovered.getSnapshot().dirty).toBe(true);
-      expect(recovered.getSnapshot().configuration.profiles[0]!.settings.reportRate).toBe(500);
-      expect(recovered.getSnapshot().deviceConfiguration!.profiles[0]!.settings.reportRate).toBe(
-        1000,
-      );
-      await recovered.saveConfiguration();
-      expect(recovered.getSnapshot().deviceConfiguration!.profiles[0]!.settings.reportRate).toBe(
-        500,
-      );
+      expect(recovered).not.toBe(previous);
       expect(recovered.getSnapshot().dirty).toBe(false);
+      expect(recovered.getSnapshot().configuration.profiles[0]!.settings.lighting.brightness).toBe(
+        75,
+      );
+      expect(recovered.getSnapshot().commandAcknowledged).toBe(false);
     } finally {
       await t.driver.dispose();
     }

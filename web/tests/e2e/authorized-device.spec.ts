@@ -45,19 +45,19 @@ test('a receiver without a mouse waits without writes and discovers its single m
     new Set([Command.GET_PROTOCOL_VERSION, Command.GET_INFO, Command.LIST_TARGETS]),
   );
   usb.setMouseTargets([1]);
-  await usb.targetsChanged();
+  await page.getByRole('button', { name: '重新发现鼠标' }).click();
   await expect(page.locator('#model')).toHaveText('GX Mouse');
   await page.locator('#scene').press('Enter');
-  await expect(page.getByLabel('灵敏度数值')).toBeVisible();
+  await expect(page.getByLabel('当前固定CPI')).toBeVisible();
   usb.setMouseTargets([]);
-  await usb.targetsChanged();
-  await expect(page.getByLabel('灵敏度数值')).toHaveCount(0);
+  await page.getByRole('button', { name: '重新发现鼠标' }).click();
+  await expect(page.getByLabel('当前固定CPI')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /接收器已连接，等待鼠标/ })).toBeVisible();
   await expect(page.getByText(/protocol connection closed/i)).toHaveCount(0);
   expect(usb.choosers()).toBe(1);
 });
 
-test('several receiver mice require a target choice and keep UID drafts isolated', async ({
+test('several receiver mice require a target choice and keep UID configuration isolated', async ({
   page,
 }) => {
   test.slow();
@@ -71,17 +71,16 @@ test('several receiver mice require a target choice and keep UID drafts isolated
   await page.screenshot({ path: test.info().outputPath('receiver-targets.png') });
   expect(new Set(await mice.allTextContents()).size).toBe(2);
   await expect(page.locator('#model')).toHaveText('GX Headset');
-  expect(usb.commands.has(Command.GET_CPI_STAGE)).toBe(false);
+  expect(usb.commands.has(Command.GET_STATE)).toBe(false);
   await expect(page.locator('.configuration-marker')).toBeHidden();
   await mice.first().click();
   await expect(dialog).toHaveCount(0);
   await expect(page.locator('#model')).toHaveText('GX Mouse');
   await page.locator('#scene').press('Enter');
-  const cpi = page.getByLabel('灵敏度数值');
-  await page.getByLabel('写入方式').selectOption('preview');
+  const cpi = page.getByLabel('当前固定CPI');
   await page.getByRole('button', { name: '3,200', exact: true }).click();
-  await expect(cpi).toHaveValue('3200');
-  await expect(page.getByText('待保存', { exact: true })).toBeVisible();
+  await expect(cpi).toHaveText('3,200 DPI');
+  await expect(page.getByText('命令已应答', { exact: true })).toBeVisible();
   await page
     .getByRole('button', { name: /已连接/ })
     .first()
@@ -93,11 +92,10 @@ test('several receiver mice require a target choice and keep UID drafts isolated
   const first = await instance.getByRole('option').first().getAttribute('value');
   const second = await instance.inputValue();
   expect(first).not.toBe(second);
-  await expect(cpi).toHaveValue('800');
+  await expect(cpi).toHaveText('800 DPI');
   await instance.selectOption(first!);
-  await expect(cpi).toHaveValue('3200');
-  await page.getByRole('button', { name: '保存到设备' }).click();
-  await expect(page.getByText('设备已同步', { exact: true })).toBeVisible();
+  await expect(cpi).toHaveText('3,200 DPI');
+  await expect(page.getByRole('button', { name: '保存到设备' })).toHaveCount(0);
   await instance.selectOption(second);
   await page.getByRole('button', { name: /高级设置/ }).click();
   await expect(page.getByRole('button', { name: '2000 Hz', exact: true })).toBeVisible();
@@ -113,12 +111,12 @@ test('requires approval for a different UID replacing the selected receiver mous
   await connectFromChooser(page, usb);
   await expect(page.locator('#model')).toHaveText('GX Mouse');
   await page.locator('#scene').press('Enter');
-  await expect(page.getByLabel('灵敏度数值')).toBeVisible();
+  await expect(page.getByLabel('当前固定CPI')).toBeVisible();
   usb.setMouseTargets([2]);
-  await usb.targetsChanged();
+  await page.getByRole('button', { name: '重新发现鼠标' }).click();
   const replacement = page.getByRole('dialog').getByRole('button', { name: /^GX Mouse/ });
   await expect(replacement).toHaveCount(1);
-  await expect(page.getByLabel('灵敏度数值')).toHaveCount(0);
+  await expect(page.getByLabel('当前固定CPI')).toHaveCount(0);
   await replacement.click();
-  await expect(page.getByLabel('灵敏度数值')).toHaveValue('800');
+  await expect(page.getByLabel('当前固定CPI')).toHaveText('800 DPI');
 });
