@@ -7,11 +7,10 @@ import {
   type ConnectionPresence,
   type ConnectionResult,
 } from './driver';
-import type { MouseDeviceSession, MouseModule } from './models';
+import type { MouseDeviceSession } from './models';
 import { shortUid } from './device-label';
 import { useDeviceRegistry } from '../bindings/vue/use-device-registry';
 import ConnectionDialog from '../components/ConnectionDialog.vue';
-import MouseWorkspace from '../features/mouse/MouseWorkspace.vue';
 import DeviceOrbit from '../features/orbit/DeviceOrbit.vue';
 import QuickSettings from '../features/orbit/QuickSettings.vue';
 import AudioPreview from '../features/orbit/AudioPreview.vue';
@@ -21,11 +20,9 @@ import { sessionLight } from '../features/orbit/studio-light';
 import '../features/orbit/driver.css';
 
 const props = defineProps<{ driver?: AppDriver; previewOnly?: boolean }>();
-const communicationTest =
-  !props.previewOnly && new URLSearchParams(location.search).get('usb-loopback') === '1';
 function entryRoute() {
   const value = readOrbitRoute(new URL(location.href));
-  return props.previewOnly ? { ...value, instance: '', advanced: null } : value;
+  return props.previewOnly ? { ...value, instance: '' } : value;
 }
 const route = shallowRef(entryRoute());
 const orbit = ref<InstanceType<typeof DeviceOrbit>>();
@@ -49,7 +46,7 @@ const assetRoot = new URL(
   document.baseURI,
 );
 const posterRoot = new URL('prototypes/orbit/', assetRoot).href;
-const quickTabs = new Map<string, 'sensitivity' | 'bindings' | 'lighting'>();
+const quickTabs = new Map<string, 'sensitivity' | 'rate' | 'lighting'>();
 const remembered = reactive(new Map<ProductId, string>());
 function identified(session: MouseDeviceSession) {
   return session.connectionState === 'ready' || session.connectionState === 'connecting';
@@ -136,25 +133,18 @@ function navigate(patch: Partial<OrbitRoute>, push = false) {
 function manualSelect(id: ProductId) {
   manualRevision++;
   deferredSession = '';
-  navigate({ product: id, studio: false, instance: '', advanced: null });
+  navigate({ product: id, studio: false, instance: '' });
 }
 function openProduct(id: ProductId) {
   manualRevision++;
-  navigate(
-    { product: id, studio: true, instance: preferred(id)?.device.id ?? '', advanced: null },
-    true,
-  );
+  navigate({ product: id, studio: true, instance: preferred(id)?.device.id ?? '' }, true);
 }
 function reveal(id: ProductId, instance: string) {
   if (instance) remembered.set(id, instance);
   if (route.value.studio && route.value.product === id) {
-    navigate({
-      instance,
-      advanced:
-        route.value.instance && route.value.instance !== instance ? null : route.value.advanced,
-    });
+    navigate({ instance });
   } else {
-    navigate({ product: id, studio: false, instance: '', advanced: null });
+    navigate({ product: id, studio: false, instance: '' });
   }
 }
 function returnToOrbit() {
@@ -179,7 +169,7 @@ function back() {
     history.back();
   } else {
     manualRevision++;
-    navigate({ studio: false, instance: '', advanced: null });
+    navigate({ studio: false, instance: '' });
     returnToOrbit();
   }
 }
@@ -187,7 +177,7 @@ function selectInstance(id: string) {
   if (!instances.value.some((s) => s.device.id === id)) return;
   manualRevision++;
   remembered.set(route.value.product, id);
-  navigate({ instance: id, advanced: null });
+  navigate({ instance: id });
 }
 
 // A receiver that the user selected can acquire a mouse later. Keep an open
@@ -230,9 +220,6 @@ function updatePresence(value: ConnectionPresence) {
 function edit(config: MouseConfiguration) {
   if (ready.value) void registry.updateConfiguration(ready.value.device.uid, config);
 }
-function setModule(advanced: MouseModule | null) {
-  navigate({ advanced });
-}
 async function connect(operation: () => Promise<ConnectionResult>) {
   if (busy.value) return;
   const revision = manualRevision;
@@ -265,18 +252,12 @@ function closeDialog() {
   driver.dismissTargets();
   connectionOpen.value = false;
 }
-async function disconnect(uid: string) {
-  try {
-    await driver.disconnect(uid);
-  } catch (error) {
-    notice.value = error instanceof Error ? error.message : String(error);
-  }
-}
 
 onMounted(async () => {
   window.addEventListener('popstate', restoreRoute);
   window.addEventListener('hashchange', restoreRoute);
-  if (location.hash.startsWith('#/devices/')) writeOrbitRoute(route.value);
+  if (location.hash.startsWith('#/devices/') || new URL(location.href).searchParams.has('module'))
+    writeOrbitRoute(route.value);
   if (!props.previewOnly) {
     try {
       await driver.initialize(updatePresence, (message) => {
@@ -296,11 +277,6 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <aside v-if="communicationTest || commandSession" class="loopback-banner" role="note">
-    <strong>USB 通信联调 · 协议 3.0</strong> · Profile、回报率和固定 CPI 使用当前 RAM 状态。
-    改键、宏、灯效和 Sensor 仅打印，GET 返回固定测试值；编辑值不代表硬件已应用。未接入 Flash
-    持久化。
-  </aside>
   <DeviceOrbit
     ref="orbit"
     :product="route.product"
@@ -372,108 +348,67 @@ onBeforeUnmount(() => {
             : ready.conflicted
               ? '草稿待确认'
               : ready.saving
-                ? communicationTest
-                  ? '模拟数据传输中'
-                  : '写入中'
+                ? '写入中'
                 : ready.dirty
-                  ? communicationTest
-                    ? '模拟快照待同步'
-                    : '待保存'
-                  : communicationTest
-                    ? '模拟快照已同步'
-                    : '设备已同步'
+                  ? '待保存'
+                  : '设备已同步'
         }}</span>
       </div>
       <template v-if="!previewOnly && ready && product.kind === 'mouse'">
-        <template v-if="route.advanced">
-          <button type="button" class="gx-text-button back-basic" @click="setModule(null)">
-            ← 常用设置
+        <QuickSettings
+          :key="ready.device.uid"
+          :saved-tab="quickTabs.get(ready.device.uid)"
+          :session="ready"
+          @tab="quickTabs.set(ready!.device.uid, $event)"
+          @test-light="orbit?.testLight()"
+          @update="edit"
+        />
+        <div v-if="commandSession" class="session-actions">
+          <button
+            type="button"
+            :disabled="ready.saving"
+            @click="registry.refreshConfiguration(ready.device.uid)"
+          >
+            重新读取
           </button>
-          <MouseWorkspace
-            :key="ready.device.uid"
-            :capabilities="ready.capabilities"
-            :configuration="ready.configuration"
-            :device="instanceDevice(ready)"
-            :dirty="ready.dirty"
-            :saving="ready.saving"
-            :write-mode="ready.writeMode"
-            :preview-supported="ready.previewSupported"
-            :conflicted="ready.conflicted"
-            :communication-test="communicationTest"
-            :configuration-persistence="ready.configurationPersistence"
-            :status="ready.status"
-            :active-module="route.advanced"
-            @update="edit"
-            @select-module="setModule"
-            @save="registry.saveConfiguration(ready!.device.uid)"
-            @write-mode="registry.setWriteMode(ready!.device.uid, $event)"
-            @reload="registry.refreshConfiguration(ready!.device.uid)"
-            @reset="registry.resetConfiguration(ready!.device.uid, $event)"
-            @disconnect="disconnect(ready!.device.uid)"
-          />
-        </template>
-        <template v-else>
-          <QuickSettings
-            :key="ready.device.uid"
-            :saved-tab="quickTabs.get(ready.device.uid)"
-            :session="ready"
-            @tab="quickTabs.set(ready!.device.uid, $event)"
-            @test-light="orbit?.testLight()"
-            @update="edit"
-            @advanced="setModule('performance')"
-          />
-          <div v-if="commandSession" class="session-actions">
-            <p>扩展项仅打印；编辑值是本地测试输入，重新读取可查看设备返回值。</p>
-            <button
-              type="button"
+        </div>
+        <div v-else class="session-actions">
+          <label
+            >写入方式
+            <select
+              aria-label="写入方式"
+              :value="ready.writeMode"
               :disabled="ready.saving"
-              @click="registry.refreshConfiguration(ready.device.uid)"
+              @change="
+                registry.setWriteMode(
+                  ready!.device.uid,
+                  ($event.target as HTMLSelectElement).value === 'preview'
+                    ? 'preview'
+                    : 'immediate',
+                )
+              "
             >
-              重新读取
-            </button>
-          </div>
-          <div v-else class="session-actions">
-            <label
-              >写入方式
-              <select
-                aria-label="写入方式"
-                :value="ready.writeMode"
-                :disabled="ready.saving"
-                @change="
-                  registry.setWriteMode(
-                    ready!.device.uid,
-                    ($event.target as HTMLSelectElement).value === 'preview'
-                      ? 'preview'
-                      : 'immediate',
-                  )
-                "
-              >
-                <option value="immediate">
-                  {{ communicationTest ? '更新两份模拟快照' : '立即保存' }}
-                </option>
-                <option value="preview" :disabled="!ready.previewSupported">
-                  {{ communicationTest ? '仅更新模拟RAM' : '预览后保存' }}
-                </option>
-              </select></label
-            >
-            <button
-              v-if="ready.writeMode === 'preview' || ready.dirty || ready.conflicted"
-              type="button"
-              :disabled="ready.saving || (!ready.dirty && !ready.conflicted)"
-              @click="registry.saveConfiguration(ready.device.uid)"
-            >
-              {{ communicationTest ? '同步测试快照' : '保存到设备' }}
-            </button>
-            <button
-              v-if="ready.conflicted || ready.errorMessage"
-              type="button"
-              :disabled="ready.saving"
-              @click="registry.refreshConfiguration(ready.device.uid)"
-            >
-              重新读取
-            </button>
-          </div>
-        </template>
+              <option value="immediate">立即保存</option>
+              <option value="preview" :disabled="!ready.previewSupported">预览后保存</option>
+            </select></label
+          >
+          <button
+            v-if="ready.writeMode === 'preview' || ready.dirty || ready.conflicted"
+            type="button"
+            :disabled="ready.saving || (!ready.dirty && !ready.conflicted)"
+            @click="registry.saveConfiguration(ready.device.uid)"
+          >
+            保存到设备
+          </button>
+          <button
+            v-if="ready.conflicted || ready.errorMessage"
+            type="button"
+            :disabled="ready.saving"
+            @click="registry.refreshConfiguration(ready.device.uid)"
+          >
+            重新读取
+          </button>
+        </div>
       </template>
       <div
         v-else-if="product.kind === 'mouse' || product.kind === 'keyboard'"
@@ -484,7 +419,7 @@ onBeforeUnmount(() => {
         <span v-else-if="product.kind === 'keyboard'">键盘配置暂未开放。</span>
         <span v-else-if="selected?.connectionState === 'connecting'">正在读取设备配置…</span>
         <span v-else-if="selected">这只鼠标已离线，重新连接后可继续配置。</span>
-        <span v-else>连接 GX Mouse 后可调整灵敏度、按键和灯光。</span>
+        <span v-else>连接 GX Mouse 后可调整 CPI、回报率和灯光。</span>
       </div>
       <AudioPreview v-else :product="product" :poster-root="posterRoot" />
       <p v-if="ready?.errorMessage" class="driver-error" role="alert">

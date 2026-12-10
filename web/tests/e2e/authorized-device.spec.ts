@@ -97,7 +97,7 @@ test('several receiver mice require a target choice and keep UID configuration i
   await expect(cpi).toHaveText('3,200 DPI');
   await expect(page.getByRole('button', { name: '保存到设备' })).toHaveCount(0);
   await instance.selectOption(second);
-  await page.getByRole('button', { name: /高级设置/ }).click();
+  await page.getByRole('tab', { name: '回报率' }).click();
   await expect(page.getByRole('button', { name: '2000 Hz', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '8000 Hz', exact: true })).toHaveCount(0);
 });

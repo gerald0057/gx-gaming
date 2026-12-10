@@ -31,39 +31,28 @@ test('browses the orbit and upcoming products without exposing offline configura
   await expect(page.getByRole('button', { name: '连接设备', exact: true })).toHaveCount(0);
 });
 
-test('connected lighting, assignments, profiles and device modules remain reachable', async ({
-  page,
-}) => {
+test('shows exactly CPI, report rate and lighting on a connected mouse', async ({ page }) => {
   test.slow(); // This flow visits all six panels and performs three configuration writes.
   await connectedStudio(page);
   await page.getByRole('tab', { name: '灯光' }).click();
   await page.getByRole('button', { name: '呼吸', exact: true }).click();
   await page.getByLabel('亮度', { exact: true }).fill('40');
   await expect(page.getByText('40%', { exact: true })).toBeVisible();
-  await page.getByRole('tab', { name: '按键', exact: true }).click();
-  await page.getByLabel('鼠标按键').selectOption('back');
-  await page.getByLabel('绑定动作').selectOption('forward');
-  await page.getByRole('button', { name: /高级设置/ }).click();
-  await page.getByRole('button', { name: /02 Buttons/ }).click();
-  await page.getByRole('button', { name: 'Back side', exact: true }).click();
-  await expect(page.locator('#button-action')).toHaveValue('forward');
-  await page.getByRole('button', { name: /03 Macros/ }).click();
-  await expect(page.getByText('Test', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: /04 RGB/ }).click();
-  await expect(page.locator('#lighting-brightness')).toHaveValue('40');
-  await page.getByRole('button', { name: /05 Profiles/ }).click();
-  await expect(page.getByLabel('Profile 1 name')).toBeVisible();
-  await page.getByRole('button', { name: /06 Device/ }).click();
-  await expect(page.getByText('475838332d4d312d3030413446323143', { exact: true })).toBeVisible();
+  await expect(page.getByRole('tab')).toHaveText(['CPI', '回报率', '灯光']);
+  await expect(page.getByRole('button', { name: /高级设置/ })).toHaveCount(0);
+  await expect(page.getByText(/USB 通信联调|扩展项仅打印|本地测试输入/)).toHaveCount(0);
 });
 
 test('preserves fixed CPI, RAM settings and old device deep links', async ({ page }) => {
   await connectedStudio(page);
   await expect(page.getByLabel('灵敏度数值')).toHaveCount(0);
   await expect(page.getByLabel('写入方式')).toHaveCount(0);
-  await page.getByRole('button', { name: /高级设置/ }).click();
+  await page.getByRole('tab', { name: '回报率' }).click();
   await page.getByRole('button', { name: '500 Hz', exact: true }).click();
-  await expect(page.getByRole('button', { name: '500 Hz', exact: true })).toHaveClass(/is-active/);
+  await expect(page.getByRole('button', { name: '500 Hz', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   await expect(page.getByText('命令已应答', { exact: true })).toBeVisible();
   // A deep link locates an instance. It cannot grant authority to reopen it.
   await page.goto('./#/devices/mouse/gx-475838332d4d312d3030413446323143/device');
@@ -76,8 +65,8 @@ test('preserves fixed CPI, RAM settings and old device deep links', async ({ pag
     .getByRole('dialog')
     .getByRole('button', { name: /^GX Mouse/ })
     .click();
-  await expect(page.getByTestId('battery-status')).toContainText('电量未知');
-  await expect(page.getByRole('button', { name: 'RELOAD DEVICE', exact: true })).toBeVisible();
+  await expect(page.getByLabel('当前固定CPI')).toBeVisible();
+  await expect(page.getByRole('button', { name: '重新读取', exact: true })).toBeVisible();
 });
 
 test('production UI fits desktop and touch widths with no missing assets or script errors', async ({
