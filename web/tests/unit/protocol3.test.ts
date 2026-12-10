@@ -1,5 +1,5 @@
 import { createDeviceSession } from '@gx-gaming/device-runtime';
-import { createGxClient, Command, decodeFrame, decodeRequest } from '@gx-gaming/gx-protocol';
+import { createGxClient, Command, decodeFrame } from '@gx-gaming/gx-protocol';
 import { discoverGxMouseDefinitions, sdkMousePreset } from '@gx-gaming/gx-mouse';
 import { createGxSimulator, createSimulatedGxMice } from '@gx-gaming/gx-mouse/simulator';
 import { mount } from '@vue/test-utils';
@@ -15,7 +15,7 @@ afterEach(() => {
   history.replaceState(null, '', '/');
 });
 async function studio() {
-  history.replaceState(null, '', '/?usb-loopback=1');
+  history.replaceState(null, '', '/');
   const driver = createAppDriver();
   const { client, definitions } = await createSimulatedGxMice();
   for (const definition of definitions) {
@@ -31,17 +31,14 @@ async function studio() {
   return { driver, wrapper, close: () => client.close() };
 }
 describe('protocol 3.0 UI', () => {
-  it('resets one RAM profile using RESET_DEFAULTS when rate and CPI are read-only', async () => {
+  it('keeps legacy links in the three-setting page and disables read-only rate controls', async () => {
     const simulator = createGxSimulator({ access: { profiles: 33, rate: 1, cpi: 1 } });
     const channel = simulator.openChannel();
     const commands: number[] = [];
-    const resets: unknown[] = [];
     const client = createGxClient({
       ...channel,
       async send(report) {
         commands.push(decodeFrame(report.data).command);
-        const request = decodeRequest(decodeFrame(report.data));
-        if (request.command === Command.RESET_DEFAULTS) resets.push(request.args);
         await channel.send(report);
       },
     });
@@ -62,29 +59,16 @@ describe('protocol 3.0 UI', () => {
     );
     const wrapper = mount(App, { props: { driver } });
     try {
-      await vi.waitFor(() => expect(wrapper.text()).toContain('RAM Profiles'));
-      commands.length = 0;
-      await wrapper
-        .findAll('button')
-        .find((b) => b.text() === 'RESET')!
-        .trigger('click');
-      await vi.waitFor(() =>
-        expect(session.getSnapshot().configuration.profiles[0]!.settings.reportRate).toBe(1000),
-      );
-      expect(
-        commands.filter((command) =>
-          new Set<number>([
-            Command.RESET_DEFAULTS,
-            Command.SET_RATE,
-            Command.SET_CPI_STATE,
-            Command.SET_LIGHTING,
-            Command.SET_SENSOR,
-          ]).has(command),
-        ),
-      ).toEqual([Command.RESET_DEFAULTS]);
-      await vi.waitFor(() => expect(session.getSnapshot().saving).toBe(false));
-      expect(session.getSnapshot().errorMessage).toBeFalsy();
-      expect(resets).toEqual([{ profile: 1 }]);
+      expect(wrapper.findAll('[role="tab"]').map((tab) => tab.text())).toEqual([
+        'CPI',
+        '回报率',
+        '灯光',
+      ]);
+      expect(new URL(location.href).searchParams.has('module')).toBe(false);
+      await wrapper.get('#gx-tab-rate').trigger('click');
+      expect(wrapper.get('[aria-label="500 Hz"]').attributes()).toHaveProperty('disabled');
+      expect(wrapper.get('[aria-label="当前回报率"]').text()).toBe('2,000 Hz');
+      expect(commands).not.toContain(Command.SET_RATE);
     } finally {
       wrapper.unmount();
       await client.close();
@@ -119,7 +103,7 @@ describe('protocol 3.0 UI', () => {
       const snapshot = x.driver.manager.getSnapshots()[0]!;
       expect(snapshot.configuration.profiles[0]!.settings.lighting.brightness).toBe(80);
       expect(snapshot.deviceConfiguration!.profiles[0]!.settings.lighting.brightness).toBe(75);
-      expect(x.wrapper.text()).toContain('仅打印');
+      expect(x.wrapper.text()).not.toMatch(/联调|仅打印|本地测试输入/);
       await x.wrapper
         .findAll('button')
         .find((b) => b.text() === '重新读取')!

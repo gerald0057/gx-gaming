@@ -1,9 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { exchangeNativeReport, openNativeFirmware } from '../../../tests/firmware/native-hid';
 
-test('real C protocol3 prints browser SET, returns fixed GET, and reports unknown battery', async ({
-  page,
-}) => {
+test('real C protocol3 prints browser SET and returns fixed GET', async ({ page }) => {
   const executable = process.env.GX_MOUSE_LOOPBACK_TOOL;
   test.skip(!executable, 'Requires the firmware native communication tool');
   const firmware = openNativeFirmware(executable!);
@@ -75,7 +73,7 @@ test('real C protocol3 prints browser SET, returns fixed GET, and reports unknow
     });
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('./?usb-loopback=1');
-    await expect(page.locator('.loopback-banner')).toContainText('USB 通信联调');
+    await expect(page.getByText('USB 通信联调', { exact: false })).toHaveCount(0);
     await page.getByRole('button', { name: '连接设备', exact: true }).click();
     await expect(page.getByRole('button', { name: '已连接 · 1' })).toBeVisible();
     await page.locator('#scene').press('Enter');
@@ -96,10 +94,8 @@ test('real C protocol3 prints browser SET, returns fixed GET, and reports unknow
       false,
     );
     expect(firmware.stderr()).toContain('brightness=80');
-    await page.getByRole('button', { name: /高级设置/ }).click();
-    await page.getByRole('button', { name: /06 Device/ }).click();
-    await expect(page.getByTestId('battery-status')).toContainText('电量未知');
-    await expect(page.getByTestId('battery-status')).toContainText('充电状态未知');
+    await expect(page.getByText('扩展项仅打印', { exact: false })).toHaveCount(0);
+    await expect(page.getByRole('tab')).toHaveCount(3);
     await page.screenshot({ path: '/tmp/gx-protocol3-c-desktop.png' });
   } finally {
     await firmware.close();

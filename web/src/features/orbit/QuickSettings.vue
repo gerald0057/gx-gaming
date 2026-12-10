@@ -3,14 +3,13 @@ import { allows } from '../mouse/access';
 import { computed, ref, watch } from 'vue';
 import { getActiveProfile, replaceActiveProfileSettings } from '@gx-gaming/mouse-model';
 import type {
-  MouseBindingAction,
   MouseConfiguration,
   MouseProfileSettings,
   LightingEffect,
 } from '@gx-gaming/mouse-model';
 import type { MouseDeviceSession } from '../../app/models';
 import type { ModelLight } from './devices';
-import { buttons, actions, commonDpi } from './settings.js';
+import { commonDpi } from './settings.js';
 import { sessionLight } from './studio-light';
 
 const props = defineProps<{
@@ -19,7 +18,6 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   update: [config: MouseConfiguration];
-  advanced: [];
   testLight: [];
   tab: [tab: Tab];
 }>();
@@ -41,11 +39,11 @@ const presets = computed(() =>
 );
 const light = computed(() => sessionLight(props.session));
 const speedRange = computed(() => caps.value.lightingSpeed ?? { min: 0, max: 100 });
-const tabLabels = { sensitivity: '灵敏度', bindings: '按键', lighting: '灯光' };
+const tabLabels = { sensitivity: 'CPI', rate: '回报率', lighting: '灯光' };
 type Tab = keyof typeof tabLabels;
 const tabs = computed<Tab[]>(() => [
   ...(stage.value && allows(caps.value, 'cpi') ? ['sensitivity' as const] : []),
-  ...(allows(caps.value, 'buttons') && caps.value.buttonIds.length ? ['bindings' as const] : []),
+  ...(allows(caps.value, 'rate') && caps.value.reportRates.length ? ['rate' as const] : []),
   ...(allows(caps.value, 'lighting') && caps.value.rgbZoneCount > 0 ? ['lighting' as const] : []),
 ]);
 const active = ref<Tab>(props.savedTab ?? 'sensitivity');
@@ -67,29 +65,6 @@ const modes: Record<string, string> = {
 const effects = computed(() =>
   caps.value.lightingEffects.map((e) => (e === 'static' ? 'steady' : e)),
 );
-const source = ref('back');
-const result = ref('');
-const sourceOptions = computed<Record<string, string>>(() =>
-  Object.fromEntries(
-    Object.entries(buttons).filter(([id]) => caps.value.buttonIds.some((b) => b === id)),
-  ),
-);
-watch(
-  sourceOptions,
-  (choices) => {
-    if (!Object.hasOwn(choices, source.value)) source.value = Object.keys(choices)[0] ?? '';
-  },
-  { immediate: true },
-);
-const output = computed(
-  () => profile.value.buttons.find((b) => b.buttonId === source.value)?.action ?? '',
-);
-const outputOptions = computed<Record<string, string>>(() => {
-  const supported = caps.value.supportedActions;
-  return Object.fromEntries(
-    Object.entries(actions).filter(([id]) => !supported || supported.some((a) => a === id)),
-  );
-});
 const locked = computed(
   () =>
     props.session.connectionState !== 'ready' ||
@@ -118,18 +93,6 @@ function changeDpi(value: number) {
       s.id === current.id ? { ...s, x, y: profile.value.linkCpiAxes ? x : s.y } : s,
     ),
   });
-}
-function changeBinding(value: string) {
-  result.value = '';
-  if (!allows(caps.value, 'buttons', 1) || !Object.hasOwn(outputOptions.value, value)) return;
-  const buttons = profile.value.buttons.map((b) =>
-    b.buttonId === source.value ? { buttonId: b.buttonId, action: value as MouseBindingAction } : b,
-  );
-  if (!caps.value.access && !buttons.some((b) => b.action === 'primary-click')) {
-    result.value = '请先给另一个按键分配左键单击。';
-    return;
-  }
-  changeProfile({ buttons });
 }
 function changeLight(patch: Partial<ModelLight>, speed?: number) {
   const lighting = { ...profile.value.lighting };
@@ -184,21 +147,7 @@ function position(value: number, min: number, max: number) {
           {{ tabLabels[tab] }}
         </button>
       </div>
-      <button type="button" class="gx-text-button" @click="emit('advanced')">高级设置 ↗</button>
     </div>
-    <p
-      v-if="
-        caps?.access &&
-        !allows(
-          caps,
-          active === 'sensitivity' ? 'cpi' : active === 'bindings' ? 'buttons' : 'lighting',
-          0,
-        )
-      "
-      role="note"
-    >
-      未查询 · 本地测试输入，不是设备读回
-    </p>
     <fieldset
       v-if="tabs.length"
       id="gx-setting-content"
@@ -260,39 +209,27 @@ function position(value: number, min: number, max: number) {
           </div>
         </div>
       </div>
-      <div v-else-if="active === 'bindings'" class="gx-setting-layout">
+      <div v-else-if="active === 'rate'" class="gx-setting-layout">
         <div class="gx-setting-intro">
-          <h3>按键指派</h3>
+          <h3>USB 回报率</h3>
+          <output v-if="allows(caps, 'rate', 0)" aria-label="当前回报率">
+            {{ profile.reportRate.toLocaleString() }} Hz
+          </output>
         </div>
         <div class="gx-setting-fields">
-          <div class="gx-binding-row">
-            <label class="gx-select-field"
-              >鼠标按键<select v-model="source" @change="result = ''">
-                <option v-for="(label, id) in sourceOptions" :key="id" :value="id">
-                  {{ label }}
-                </option>
-              </select></label
+          <div class="gx-dpi-presets" role="group" aria-label="回报率预置">
+            <button
+              v-for="rate in caps.reportRates"
+              :key="rate"
+              type="button"
+              :disabled="!allows(caps, 'rate', 1)"
+              :aria-label="`${rate} Hz`"
+              :aria-pressed="profile.reportRate === rate"
+              @click="changeProfile({ reportRate: rate })"
             >
-            <span aria-hidden="true" class="gx-mapping-arrow">→</span>
-            <label class="gx-select-field"
-              >绑定动作<select
-                :disabled="!allows(caps, 'buttons', 1)"
-                :value="output"
-                @change="
-                  changeBinding(field($event).value);
-                  field($event).value = output;
-                "
-              >
-                <option v-if="!Object.hasOwn(outputOptions, output)" :value="output" disabled>
-                  {{ output }}
-                </option>
-                <option v-for="(label, id) in outputOptions" :key="id" :value="id">
-                  {{ label }}
-                </option>
-              </select></label
-            >
+              {{ rate.toLocaleString() }} Hz
+            </button>
           </div>
-          <output class="gx-binding-result" aria-live="polite">{{ result }}</output>
         </div>
       </div>
       <div v-else class="gx-setting-layout">
