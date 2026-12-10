@@ -102,37 +102,40 @@ export function createDeviceSession<T, C>(
   };
   const refresh = async (discardDraft = false) => {
     requireReady();
+    beginBoundary(discardDraft);
     const epoch = generation,
       revision = state.revision;
-    const result = await enqueue(async () => {
-      checkEpoch(epoch);
-      const ram = await definition.configuration.read();
-      checkEpoch(epoch);
-      const flash = persistent ? await definition.configuration.read('flash') : ram;
-      checkEpoch(epoch);
-      return { ram, flash };
-    });
-    checkEpoch(epoch);
-    const external = applied !== null && !definition.isConfigurationEqual(applied, result.ram);
-    const keepDraft =
-      !discardDraft && (state.dirty || state.conflicted || (!persistent && state.revision > 0));
-    state.deviceConfiguration = structuredClone(result.flash);
-    applied = structuredClone(result.ram);
-    if (state.revision === revision && !keepDraft) {
-      state.configuration = structuredClone(result.ram);
-      state.conflicted = false;
-      state.errorMessage = '';
-    } else if (persistent && external && keepDraft) {
-      state.conflicted = true;
-      state.errorMessage = new ConfigurationConflictError().message;
+    try {
+      await enqueue(async () => {
+        checkEpoch(epoch);
+        const ram = await definition.configuration.read();
+        checkEpoch(epoch);
+        const flash = persistent ? await definition.configuration.read('flash') : ram;
+        checkEpoch(epoch);
+        const external = applied !== null && !definition.isConfigurationEqual(applied, ram);
+        const keepDraft =
+          !discardDraft && (state.dirty || state.conflicted || (!persistent && state.revision > 0));
+        state.deviceConfiguration = structuredClone(flash);
+        applied = structuredClone(ram);
+        if (state.revision === revision && !keepDraft) {
+          state.configuration = structuredClone(ram);
+          state.conflicted = false;
+          state.errorMessage = '';
+        } else if (persistent && external && keepDraft) {
+          state.conflicted = true;
+          state.errorMessage = new ConfigurationConflictError().message;
+        }
+        state.dirty = isDirty();
+        const statusAtRead = statusRevision;
+        const status = definition.readStatus ? await definition.readStatus() : {};
+        checkEpoch(epoch);
+        if (statusRevision === statusAtRead) state.status = status;
+        if (discardDraft && state.revision === revision) state.commandAcknowledged = false;
+        publish();
+      });
+    } finally {
+      endBoundary();
     }
-    state.dirty = isDirty();
-    const statusAtRead = statusRevision;
-    const status = definition.readStatus ? await definition.readStatus() : {};
-    checkEpoch(epoch);
-    if (statusRevision === statusAtRead) state.status = status;
-    if (discardDraft && state.revision === revision) state.commandAcknowledged = false;
-    publish();
   };
   const scheduleRefresh = () => {
     if (
@@ -153,13 +156,297 @@ export function createDeviceSession<T, C>(
         scheduleRefresh();
       });
   };
-  const finish = (epoch: number, persisted: boolean) => {
+  const finish = (epoch: number, persisted: boolean, publishResult = true) => {
     if (generation !== epoch) return;
     activeOperations--;
     if (persisted) pendingSaves--;
     state.saving = pendingSaves > 0;
+    if (publishResult) {
+      publish();
+      scheduleRefresh();
+    }
+  };
+  const updateLegacy = async (value: T) => {
+    requireReady();
+    if (!persistent && state.conflicted)
+      throw new Error('Reload device before sending another command');
+    definition.configuration.validate(value);
+    if (!persistent && definition.isConfigurationEqual(value, state.configuration)) return;
+    const copy = structuredClone(value),
+      base = structuredClone(state.configuration),
+      epoch = generation,
+      preview = state.writeMode === 'preview';
+    if (preview && !state.previewSupported)
+      throw new Error('Preview is not supported by this device');
+    state.commandAcknowledged = false;
+    state.configuration = structuredClone(copy);
+    const revision = ++state.revision;
+    state.dirty = isDirty();
+    if (state.conflicted) {
+      publish();
+      return;
+    }
+    state.errorMessage = '';
+    activeOperations++;
+    if (!preview) {
+      pendingSaves++;
+      state.saving = true;
+    }
+    const writing = enqueue(async () => {
+      checkEpoch(epoch);
+      if (state.conflicted)
+        throw persistent
+          ? new ConfigurationConflictError()
+          : new Error('Reload device before sending another command');
+      try {
+        await definition.configuration.apply(copy, { preview, base });
+        checkEpoch(epoch);
+        applied = structuredClone(copy);
+        if (preview) return undefined;
+        if (!persistent) return await definition.configuration.read();
+        const stored = await definition.configuration.read('flash');
+        checkEpoch(epoch);
+        if (!definition.isConfigurationEqual(copy, stored))
+          throw new Error('Flash readback does not match the requested configuration');
+        return stored;
+      } catch (error) {
+        if (!persistent && generation === epoch) state.conflicted = true;
+        if (generation === epoch && persistent) {
+          try {
+            const stored = await definition.configuration.read('flash');
+            if (generation === epoch) {
+              state.deviceConfiguration = structuredClone(stored);
+              state.dirty = isDirty();
+            }
+          } catch {
+            /* Retain the last confirmed Flash state after a failed link. */
+          }
+        }
+        throw error;
+      }
+    });
     publish();
-    scheduleRefresh();
+    try {
+      const stored = await writing;
+      checkEpoch(epoch);
+      if (stored !== undefined) {
+        if (!persistent && state.revision === revision) state.commandAcknowledged = true;
+        state.deviceConfiguration = structuredClone(stored);
+        if (state.revision === revision && persistent) {
+          state.configuration = structuredClone(stored);
+          state.errorMessage = '';
+        }
+        state.dirty = isDirty();
+      }
+    } catch (error) {
+      setError(error, epoch);
+      throw error;
+    } finally {
+      finish(epoch, !preview);
+    }
+  };
+
+  type Batch = {
+    value: T;
+    revision: number;
+    epoch: number;
+    preview: boolean;
+    flush: boolean;
+    done: boolean;
+    promise: Promise<void>;
+    resolve: () => void;
+    reject: (error: unknown) => void;
+    wake?: () => void;
+  };
+  const batches = new Set<Batch>();
+  let queued: Batch | undefined;
+  let verification: Batch | undefined;
+  let readTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastApplyStart = -Infinity;
+  let barriers = 0;
+  let batchFailure = 0;
+  let lastBatchError: unknown;
+  const settle = (batch: Batch, error?: unknown, publishResult = true) => {
+    if (batch.done) return;
+    batch.done = true;
+    batches.delete(batch);
+    if (error === undefined) batch.resolve();
+    else batch.reject(error);
+    finish(batch.epoch, !batch.preview, publishResult);
+  };
+  const cancelVerification = () => {
+    clearTimeout(readTimer);
+    readTimer = undefined;
+    const batch = verification;
+    verification = undefined;
+    if (batch) settle(batch, undefined, false);
+  };
+  const flushQueued = () => {
+    const batch = queued;
+    queued = undefined; // Seal the FIFO position; later edits get a new slot.
+    if (batch) {
+      batch.flush = true;
+      batch.wake?.();
+    }
+  };
+  const discardQueued = () => {
+    const batch = queued;
+    queued = undefined;
+    if (batch) {
+      batch.wake?.();
+      settle(batch, undefined, false);
+    }
+  };
+  const cancelBatches = (error: unknown, origin?: Batch) => {
+    clearTimeout(readTimer);
+    readTimer = undefined;
+    queued = verification = undefined;
+    for (const batch of batches) {
+      batch.wake?.();
+      const reason =
+        origin && batch !== origin && !persistent
+          ? new Error('Reload device before sending another command')
+          : error;
+      settle(batch, reason, false);
+    }
+    lastApplyStart = -Infinity;
+  };
+  const beginBoundary = (discard = false) => {
+    if (!definition.canCoalesceUpdate) return;
+    barriers++;
+    if (discard) discardQueued();
+    else flushQueued();
+    cancelVerification();
+  };
+  const endBoundary = () => {
+    if (definition.canCoalesceUpdate) barriers--;
+  };
+  const failBatches = (error: unknown, epoch: number, origin: Batch) => {
+    if (generation !== epoch) return;
+    batchFailure++;
+    lastBatchError = error;
+    if (!persistent) state.conflicted = true;
+    cancelBatches(error, origin);
+    setError(error, epoch);
+  };
+  const verify = (batch: Batch) => {
+    verification = batch;
+    readTimer = setTimeout(() => {
+      readTimer = undefined;
+      void enqueue(async () => {
+        if (verification !== batch || batch.done) return;
+        checkEpoch(batch.epoch);
+        const ram = await definition.configuration.read();
+        checkEpoch(batch.epoch);
+        const stored = persistent ? await definition.configuration.read('flash') : ram;
+        checkEpoch(batch.epoch);
+        state.deviceConfiguration = structuredClone(stored);
+        if (persistent && !batch.preview && !definition.isConfigurationEqual(batch.value, stored))
+          throw new Error('Flash readback does not match the requested configuration');
+        if (state.revision === batch.revision) {
+          if (!persistent) state.commandAcknowledged = true;
+          state.errorMessage = '';
+        }
+        state.dirty = isDirty();
+        publish();
+      })
+        .catch((error) => failBatches(error, batch.epoch, batch))
+        .finally(() => {
+          if (verification === batch) verification = undefined;
+          settle(batch);
+        });
+    }, 300);
+  };
+  const executeBatch = async (batch: Batch) => {
+    try {
+      if (batch.done) return;
+      checkEpoch(batch.epoch);
+      const delay = lastApplyStart + 100 - Date.now();
+      if (!batch.flush && delay > 0) {
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(() => batch.wake?.(), delay);
+          batch.wake = () => {
+            clearTimeout(timer);
+            delete batch.wake;
+            resolve();
+          };
+        });
+      }
+      if (batch.done) return;
+      checkEpoch(batch.epoch);
+      if (state.conflicted) throw new ConfigurationConflictError();
+      if (queued === batch) queued = undefined;
+      // Detach both payload and baseline before calling application code.
+      const target = structuredClone(batch.value);
+      const base = structuredClone(applied!);
+      lastApplyStart = Date.now();
+      await definition.configuration.apply(target, { preview: batch.preview, base });
+      checkEpoch(batch.epoch);
+      applied = structuredClone(target);
+      if (batches.size === 1 && !barriers) verify(batch);
+      else settle(batch);
+    } catch (error) {
+      failBatches(error, batch.epoch, batch);
+      settle(batch, error);
+    }
+  };
+  const updateCoalesced = (value: T): Promise<void> => {
+    requireReady();
+    if (!persistent && state.conflicted)
+      throw new Error('Reload device before sending another command');
+    definition.configuration.validate(value);
+    if (!persistent && definition.isConfigurationEqual(value, state.configuration))
+      return Promise.resolve();
+    const preview = state.writeMode === 'preview';
+    if (preview && !state.previewSupported)
+      throw new Error('Preview is not supported by this device');
+    const copy = structuredClone(value);
+    const coalescable = definition.canCoalesceUpdate!(state.configuration, copy);
+    cancelVerification();
+    if (!coalescable || (queued && queued.preview !== preview)) flushQueued();
+    state.configuration = copy;
+    state.commandAcknowledged = false;
+    const revision = ++state.revision;
+    state.dirty = isDirty();
+    if (state.conflicted) {
+      publish();
+      return Promise.resolve();
+    }
+    state.errorMessage = '';
+    if (coalescable && queued) {
+      queued.value = copy;
+      queued.revision = revision;
+      const promise = queued.promise;
+      publish();
+      return promise;
+    }
+    let resolve!: () => void;
+    let reject!: (error: unknown) => void;
+    const promise = new Promise<void>((done, failed) => {
+      resolve = done;
+      reject = failed;
+    });
+    // Own one rejection handler per batch, not one waiter per input event.
+    void promise.catch(() => {});
+    const batch: Batch = {
+      value: copy,
+      revision,
+      epoch: generation,
+      preview,
+      flush: !coalescable,
+      done: false,
+      promise,
+      resolve,
+      reject,
+    };
+    batches.add(batch);
+    activeOperations++;
+    if (!preview) pendingSaves++;
+    state.saving = pendingSaves > 0;
+    if (coalescable) queued = batch;
+    void enqueue(() => executeBatch(batch));
+    publish();
+    return promise;
   };
   return {
     uid: definition.device.uid,
@@ -176,6 +463,7 @@ export function createDeviceSession<T, C>(
       const epoch = ++generation,
         keepDraft = persistent && state.dirty && state.deviceConfiguration !== null,
         writes = tail;
+      cancelBatches(new Error('Configuration operation canceled by disconnect'));
       state.connectionState = 'connecting';
       state.commandAcknowledged = false;
       state.errorMessage = '';
@@ -188,6 +476,7 @@ export function createDeviceSession<T, C>(
       offDisconnect =
         definition.onDisconnect?.((error) => {
           ++generation;
+          cancelBatches(error);
           pendingSaves = activeOperations = 0;
           state.connectionState = 'disconnected';
           state.saving = false;
@@ -244,6 +533,7 @@ export function createDeviceSession<T, C>(
     },
     async disconnect() {
       ++generation;
+      cancelBatches(new Error('Configuration operation canceled by disconnect'));
       offDisconnect();
       offConfiguration();
       offStatus();
@@ -280,89 +570,19 @@ export function createDeviceSession<T, C>(
       publish();
     },
     refreshConfiguration: refresh,
-    async updateConfiguration(value) {
-      requireReady();
-      if (!persistent && state.conflicted)
-        throw new Error('Reload device before sending another command');
-      definition.configuration.validate(value);
-      if (!persistent && definition.isConfigurationEqual(value, state.configuration)) return;
-      const copy = structuredClone(value),
-        base = structuredClone(state.configuration),
-        epoch = generation,
-        preview = state.writeMode === 'preview';
-      if (preview && !state.previewSupported)
-        throw new Error('Preview is not supported by this device');
-      state.commandAcknowledged = false;
-      state.configuration = structuredClone(copy);
-      const revision = ++state.revision;
-      state.dirty = isDirty();
-      if (state.conflicted) {
-        publish();
-        return;
-      }
-      state.errorMessage = '';
-      activeOperations++;
-      if (!preview) {
-        pendingSaves++;
-        state.saving = true;
-      }
-      const writing = enqueue(async () => {
-        checkEpoch(epoch);
-        if (state.conflicted)
-          throw persistent
-            ? new ConfigurationConflictError()
-            : new Error('Reload device before sending another command');
-        try {
-          await definition.configuration.apply(copy, { preview, base });
-          checkEpoch(epoch);
-          applied = structuredClone(copy);
-          if (preview) return undefined;
-          if (!persistent) return await definition.configuration.read();
-          const stored = await definition.configuration.read('flash');
-          checkEpoch(epoch);
-          if (!definition.isConfigurationEqual(copy, stored))
-            throw new Error('Flash readback does not match the requested configuration');
-          return stored;
-        } catch (error) {
-          if (!persistent && generation === epoch) state.conflicted = true;
-          if (generation === epoch && persistent) {
-            try {
-              const stored = await definition.configuration.read('flash');
-              if (generation === epoch) {
-                state.deviceConfiguration = structuredClone(stored);
-                state.dirty = isDirty();
-              }
-            } catch {
-              /* Retain the last confirmed Flash state after a failed link. */
-            }
-          }
-          throw error;
-        }
-      });
-      publish();
+    updateConfiguration(value) {
+      if (!definition.canCoalesceUpdate) return updateLegacy(value);
       try {
-        const stored = await writing;
-        checkEpoch(epoch);
-        if (stored !== undefined) {
-          if (!persistent && state.revision === revision) state.commandAcknowledged = true;
-          state.deviceConfiguration = structuredClone(stored);
-          if (state.revision === revision && persistent) {
-            state.configuration = structuredClone(stored);
-            state.errorMessage = '';
-          }
-          state.dirty = isDirty();
-        }
+        return updateCoalesced(value);
       } catch (error) {
-        setError(error, epoch);
-        throw error;
-      } finally {
-        finish(epoch, !preview);
+        return Promise.reject(error);
       }
     },
     async resetConfiguration(scope) {
       requireReady();
       state.commandAcknowledged = false;
       if (!definition.configuration.reset) throw new Error('Device reset is not supported');
+      beginBoundary(true);
       const epoch = generation,
         revision = ++state.revision,
         preview = state.writeMode === 'preview';
@@ -416,6 +636,7 @@ export function createDeviceSession<T, C>(
         setError(error, epoch);
         throw error;
       } finally {
+        endBoundary();
         finish(epoch, true);
       }
     },
@@ -423,7 +644,10 @@ export function createDeviceSession<T, C>(
       requireReady();
       if (!persistent) throw new Error('Persistent storage is unsupported');
       if (!state.dirty && !state.conflicted) return;
-      if (state.saving) throw new Error('Save already in progress');
+      if (state.saving && (!definition.canCoalesceUpdate || barriers > 0))
+        throw new Error('Save already in progress');
+      const failureAtStart = batchFailure;
+      beginBoundary();
       const epoch = generation,
         revision = state.revision,
         copy = structuredClone(state.configuration);
@@ -433,6 +657,7 @@ export function createDeviceSession<T, C>(
       state.errorMessage = '';
       const committing = enqueue(async () => {
         checkEpoch(epoch);
+        if (definition.canCoalesceUpdate && batchFailure !== failureAtStart) throw lastBatchError;
         return definition.configuration.commit(copy);
       });
       publish();
@@ -452,18 +677,22 @@ export function createDeviceSession<T, C>(
         setError(error, epoch);
         throw error;
       } finally {
+        endBoundary();
         finish(epoch, true);
       }
     },
     async runExclusive<R>(mode: 'ota' | 'rf-test', operation: () => Promise<R>): Promise<R> {
       requireReady();
-      const epoch = generation;
+      const epoch = generation,
+        failureAtStart = batchFailure;
+      beginBoundary();
       maintenanceRunning = true;
       state.mode = 'preparing';
       publish();
       try {
         await tail;
         checkEpoch(epoch);
+        if (definition.canCoalesceUpdate && batchFailure !== failureAtStart) throw lastBatchError;
         state.mode = mode;
         publish();
         return await operation();
@@ -471,6 +700,7 @@ export function createDeviceSession<T, C>(
         setError(error, epoch);
         throw error;
       } finally {
+        endBoundary();
         maintenanceRunning = false;
         state.mode = 'recovering';
         publish();
