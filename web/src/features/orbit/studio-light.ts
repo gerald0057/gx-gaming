@@ -2,11 +2,6 @@ import { getActiveProfile } from '@gx-gaming/mouse-model';
 import type { MouseDeviceSession } from '../../app/models';
 import type { ModelLight } from './devices';
 
-export interface LocalSettings {
-  dpi: number;
-  bindings: Record<string, string>;
-  light: ModelLight;
-}
 export function sessionLight(session: MouseDeviceSession): ModelLight {
   const lighting = getActiveProfile(session.configuration).settings.lighting;
   const range = session.capabilities.lightingSpeed ?? { min: 0, max: 100 };

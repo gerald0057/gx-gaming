@@ -66,6 +66,8 @@ export interface DeviceDefinition<TConfiguration, TCapabilities> {
   /** Model-owned equality; configurations must support structuredClone. */
   isConfigurationEqual(left: TConfiguration, right: TConfiguration): boolean;
   createDefaultConfiguration(): TConfiguration;
+  /** Opt in to replacing unsent idempotent updates; false creates a FIFO barrier. */
+  canCoalesceUpdate?(previous: TConfiguration, next: TConfiguration): boolean;
   previewSupported?: boolean;
   configurationPersistence?: 'flash' | 'none';
   readStatus?(): Promise<DeviceStatus>;

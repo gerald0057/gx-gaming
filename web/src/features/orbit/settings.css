@@ -69,18 +69,14 @@
   content: '';
 }
 
-.gx-local-note,
 .gx-range-ends,
 .gx-dpi-presets > span,
 .gx-select-field,
 .gx-color-field,
 .gx-light-range,
-.gx-key-result {
+.gx-binding-result {
   color: var(--settings-faint);
   font-size: 12px;
-}
-.gx-local-note {
-  white-space: nowrap;
 }
 .gx-config-panel {
   padding: clamp(19px, 2.5vw, 34px) 0 4px;
@@ -199,7 +195,7 @@
 }
 .gx-dpi-presets button,
 .gx-light-modes button,
-.gx-key-tester {
+.gx-light-test {
   min-height: 34px;
   padding: 4px 11px;
   border: 1px solid #718b822e;
@@ -217,7 +213,7 @@
 }
 .gx-dpi-presets button:hover,
 .gx-light-modes button:hover,
-.gx-key-tester:hover {
+.gx-light-test:hover {
   border-color: #8baa9e82;
   color: #f2faf7;
 }
@@ -248,10 +244,10 @@
   margin: 0 0 8px;
   color: #8daba1;
 }
-.gx-key-tester {
+.gx-light-test {
   margin-top: 12px;
 }
-.gx-key-result {
+.gx-binding-result {
   margin-left: 12px;
   color: var(--settings-accent);
 }
@@ -369,9 +365,6 @@
   .gx-config-tabs [role='tab'] {
     min-height: 43px;
     font-size: 13px;
-  }
-  .gx-local-note {
-    font-size: 10px;
   }
   .gx-setting-intro:has(.gx-dpi-readout) {
     display: flex;

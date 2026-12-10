@@ -1,180 +1,166 @@
 <script setup lang="ts">
-import { computed, onMounted, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
+import { computed, onMounted, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue';
 import type { MouseConfiguration } from '@gx-gaming/mouse-model';
 import {
   createAppDriver,
-  defaultConnectionSettings,
-  validateConnectionSettings,
   type AppDriver,
-  type ConnectionSettings,
+  type ConnectionPresence,
+  type ConnectionResult,
 } from './driver';
-import type { MouseDeviceSession, MouseModule } from './models';
+import type { MouseDeviceSession } from './models';
+import { shortUid } from './device-label';
 import { useDeviceRegistry } from '../bindings/vue/use-device-registry';
 import ConnectionDialog from '../components/ConnectionDialog.vue';
-import MouseWorkspace from '../features/mouse/MouseWorkspace.vue';
 import DeviceOrbit from '../features/orbit/DeviceOrbit.vue';
 import QuickSettings from '../features/orbit/QuickSettings.vue';
 import AudioPreview from '../features/orbit/AudioPreview.vue';
 import { devices, productForDevice, type ProductId } from '../features/orbit/devices';
 import { readOrbitRoute, writeOrbitRoute, type OrbitRoute } from '../features/orbit/navigation';
-import { readState, storageKey } from '../features/orbit/settings.js';
-import { sessionLight, type LocalSettings } from '../features/orbit/studio-light';
+import { sessionLight } from '../features/orbit/studio-light';
 import '../features/orbit/driver.css';
 
 const props = defineProps<{ driver?: AppDriver; previewOnly?: boolean }>();
-const communicationTest =
-  !props.previewOnly && new URLSearchParams(location.search).get('usb-loopback') === '1';
 function entryRoute() {
   const value = readOrbitRoute(new URL(location.href));
-  return props.previewOnly ? { ...value, instance: '', advanced: null } : value;
+  return props.previewOnly ? { ...value, instance: '' } : value;
 }
 const route = shallowRef(entryRoute());
 const orbit = ref<InstanceType<typeof DeviceOrbit>>();
-const quickTabs = new Map<string, 'sensitivity' | 'bindings' | 'lighting'>();
-const driver =
-  props.driver ??
-  createAppDriver({
-    demo: !props.previewOnly && new URLSearchParams(location.search).get('demo') === '1',
-  });
+const driver = props.driver ?? createAppDriver();
 const registry = useDeviceRegistry(driver.manager);
-const usbPreviews = shallowRef<ReadonlyMap<string, ProductId>>(new Map());
-const waitingForMouse = ref(false);
-const deviceCount = computed(() => registry.connectedCount.value + usbPreviews.value.size);
-const usbPreviewSelected = computed(() =>
-  [...usbPreviews.value.values()].includes(route.value.product),
-);
+const presence = shallowRef<ConnectionPresence>({
+  sources: [],
+  recognized: new Map(),
+  waiting: false,
+  targetChoices: [],
+  targetSource: '',
+});
+const deviceCount = computed(() => registry.connectedCount.value + presence.value.recognized.size);
 const product = computed(() => devices.find((p) => p.id === route.value.product)!);
+const productRecognized = computed(() =>
+  [...presence.value.recognized.values()].includes(product.value.id),
+);
 const base = import.meta.env.BASE_URL;
 const assetRoot = new URL(
   base === './' || !base ? (props.previewOnly ? '../../' : './') : base,
   document.baseURI,
 );
 const posterRoot = new URL('prototypes/orbit/', assetRoot).href;
-const local = ref<Record<string, LocalSettings>>(
-  Object.fromEntries(devices.filter((p) => p.configurable).map((p) => [p.id, readState(p)])),
-);
-const remembered = new Map<ProductId, string>();
+const quickTabs = new Map<string, 'sensitivity' | 'rate' | 'lighting'>();
+const remembered = reactive(new Map<ProductId, string>());
+function identified(session: MouseDeviceSession) {
+  return session.connectionState === 'ready' || session.connectionState === 'connecting';
+}
 const assigned = computed(() =>
-  registry.sessions.value.map((s) => ({ session: s, product: productForDevice(s.device)?.id })),
+  registry.sessions.value.map((session) => ({
+    session,
+    product: productForDevice(session.device)?.id,
+  })),
 );
 const instances = computed(() =>
   assigned.value
     .filter((entry) => entry.product === route.value.product)
     .map((entry) => entry.session),
 );
+const instanceUids = computed(() => instances.value.map((s) => s.device.uid));
 const selected = computed(() => instances.value.find((s) => s.device.id === route.value.instance));
 const ready = computed(() =>
   selected.value?.connectionState === 'ready' ? selected.value : undefined,
 );
 const commandSession = computed(() => ready.value?.configurationPersistence === 'none');
-const editorKey = computed(() => product.value.id + ':' + (ready.value?.device.uid ?? 'local'));
-const sessionDevice = computed(() => ready.value && instanceDevice(ready.value));
 function instanceDevice(s: MouseDeviceSession) {
-  return s.device.model === 'GX-M1' ? { ...s.device, name: 'GX Mouse' } : s.device;
+  return { ...s.device, name: productForDevice(s.device)?.name ?? s.device.name };
 }
-const sessionMode = computed(() => route.value.instance !== '' && route.value.instance !== 'local');
+function preferred(id: ProductId) {
+  const list = assigned.value.filter((entry) => entry.product === id && identified(entry.session));
+  return (list.find((entry) => entry.session.device.id === remembered.get(id)) ?? list[0])?.session;
+}
+const configurableProduct = computed(() => {
+  const session = preferred('gx-mouse');
+  return !props.previewOnly &&
+    session?.device.source === 'hid' &&
+    session.connectionState === 'ready' &&
+    session.mode === 'normal'
+    ? 'gx-mouse'
+    : null;
+});
 const lights = computed(() =>
   devices.map((p) => {
-    if (!p.configurable) return null;
     const session =
-      route.value.product === p.id && route.value.studio
-        ? ready.value
-        : assigned.value.find(
-            (entry) =>
-              entry.product === p.id &&
-              entry.session.device.id === remembered.get(p.id) &&
-              entry.session.connectionState === 'ready',
-          )?.session;
-    return session && p.kind === 'mouse' ? sessionLight(session) : local.value[p.id]!.light;
+      p.kind === 'mouse'
+        ? route.value.product === p.id && route.value.studio
+          ? ready.value
+          : preferred(p.id)
+        : undefined;
+    return session?.connectionState === 'ready' ? sessionLight(session) : (p.defaultLight ?? null);
   }),
 );
 
 const connectionOpen = ref(false);
 const busy = ref(false);
+const rediscovering = ref(false);
+async function rediscover() {
+  rediscovering.value = true;
+  notice.value = '';
+  try {
+    await driver.rediscover();
+  } catch (error) {
+    notice.value = error instanceof Error ? error.message : String(error);
+  } finally {
+    rediscovering.value = false;
+  }
+}
 const pairError = ref('');
 const notice = ref('');
-const connectionSettings = shallowRef<ConnectionSettings>(
-  (() => {
-    try {
-      return validateConnectionSettings(
-        JSON.parse(localStorage.getItem('gx-driver-connection-v1') ?? 'null'),
-      );
-    } catch {
-      return defaultConnectionSettings();
-    }
-  })(),
-);
+const connectionLabel = computed(() => {
+  if (busy.value) return '连接中…';
+  const connected = registry.connectedCount.value;
+  const recognized = presence.value.recognized.size;
+  if (connected && recognized) return '已选设备 · ' + deviceCount.value;
+  if (connected) return '已连接 · ' + connected;
+  if (presence.value.waiting) return '接收器已连接，等待鼠标';
+  if (recognized) return '已识别 · ' + recognized;
+  return '连接设备';
+});
 
+let manualRevision = 0;
+let deferredSession = '';
+let waitingBack = false;
 function navigate(patch: Partial<OrbitRoute>, push = false) {
   route.value = { ...route.value, ...patch };
   writeOrbitRoute(route.value, push);
 }
-function identified(session: MouseDeviceSession) {
-  return session.connectionState === 'connecting' || session.connectionState === 'ready';
-}
-function preferred(id: ProductId) {
-  const list = assigned.value.filter((entry) => entry.product === id && identified(entry.session));
-  return (
-    list.find((entry) => entry.session.device.id === remembered.get(id)) ??
-    list.find((entry) => entry.session.device.source === 'hid') ??
-    list[0]
-  )?.session;
-}
 function manualSelect(id: ProductId) {
-  deferredDevice = '';
-  navigate({ product: id, studio: false, instance: '', advanced: null });
+  manualRevision++;
+  deferredSession = '';
+  navigate({ product: id, studio: false, instance: '' });
 }
 function openProduct(id: ProductId) {
-  const session = preferred(id);
-  navigate(
-    {
-      product: id,
-      studio: true,
-      instance: session?.device.id ?? (!props.previewOnly && id === 'gx-mouse' ? 'local' : ''),
-      advanced: null,
-    },
-    true,
-  );
+  manualRevision++;
+  navigate({ product: id, studio: true, instance: preferred(id)?.device.id ?? '' }, true);
 }
-let deferredDevice = '';
-let waitingBack = false;
-function updatePresence(current: ReadonlyMap<string, ProductId>, waiting: boolean) {
-  waitingForMouse.value = waiting;
-  const previous = usbPreviews.value;
-  usbPreviews.value = current;
-  const added = [...current].find(([id]) => !previous.has(id));
-  if (!added) return;
-  const [id, product] = added;
-  if (!route.value.studio) manualSelect(product);
-  else if (route.value.product !== product) deferredDevice = id;
+function reveal(id: ProductId, instance: string) {
+  if (instance) remembered.set(id, instance);
+  if (route.value.studio && route.value.product === id) {
+    navigate({ instance });
+  } else {
+    navigate({ product: id, studio: false, instance: '' });
+  }
 }
-function follow(session: MouseDeviceSession) {
-  const id = productForDevice(session.device)?.id;
-  if (!id) return;
-  const current = assigned.value.find(
-    (entry) =>
-      entry.product === id &&
-      entry.session.device.id === remembered.get(id) &&
-      identified(entry.session),
-  )?.session;
-  if (!current || (current.device.source === 'demo' && session.device.source === 'hid'))
-    remembered.set(id, session.device.id);
-  if (route.value.product !== id) navigate({ product: id, instance: '', advanced: null });
-}
-function onReturn() {
+function returnToOrbit() {
   const next = registry.sessions.value.find(
-    (s) => s.device.uid === deferredDevice && identified(s),
+    (s) => s.device.id === deferredSession && identified(s),
   );
-  const preview = usbPreviews.value.get(deferredDevice);
-  deferredDevice = '';
-  if (next) follow(next);
-  else if (preview) manualSelect(preview);
+  deferredSession = '';
+  const id = next && productForDevice(next.device)?.id;
+  if (id && next) reveal(id, next.device.id);
 }
 function restoreRoute() {
+  manualRevision++;
   const previous = route.value;
   waitingBack = false;
   route.value = entryRoute();
-  if (previous.studio && !route.value.studio) onReturn();
+  if (previous.studio && !route.value.studio) returnToOrbit();
 }
 function back() {
   if (waitingBack) return;
@@ -182,119 +168,105 @@ function back() {
     waitingBack = true;
     history.back();
   } else {
-    navigate({ studio: false, instance: '', advanced: null });
-    onReturn();
+    manualRevision++;
+    navigate({ studio: false, instance: '' });
+    returnToOrbit();
   }
 }
 function selectInstance(id: string) {
-  deferredDevice = '';
-  if (id && id !== 'local') remembered.set(route.value.product, id);
-  navigate({ instance: id, advanced: null });
+  if (!instances.value.some((s) => s.device.id === id)) return;
+  manualRevision++;
+  remembered.set(route.value.product, id);
+  navigate({ instance: id });
 }
-let initialDiscovery = true;
+
+// A receiver that the user selected can acquire a mouse later. Keep an open
+// editor pinned to its UID when that happens.
 watch(
   registry.sessions,
   (current, previous) => {
+    if (busy.value) return;
     const known = new Set(previous?.filter(identified).map((s) => s.device.uid));
-    const added = current.filter(
+    const next = current.find(
       (s) => identified(s) && !known.has(s.device.uid) && productForDevice(s.device),
     );
-    const next = added.find((s) => s.device.source === 'hid') ?? added[0];
-    if (!next) return;
-    notice.value = '';
-    if (route.value.studio) {
-      const id = productForDevice(next.device)!.id;
-      if (next.device.id === route.value.instance && route.value.product === id)
-        remembered.set(id, next.device.id);
-      else if (
-        route.value.product === id &&
-        ((initialDiscovery && !route.value.instance) ||
-          (next.device.source === 'demo' &&
-            ((route.value.instance === 'gx-m1-falcon' && next.device.model === 'GX-M1') ||
-              (route.value.instance === 'gx-m2-vector' && next.device.model === 'GX-M2W'))))
-      ) {
-        remembered.set(id, next.device.id);
-        navigate({ instance: next.device.id });
-      } else deferredDevice = next.device.uid;
-    } else follow(next);
+    const id = next && productForDevice(next.device)?.id;
+    if (!next || !id) return;
+    if (
+      route.value.studio &&
+      (route.value.product !== id ||
+        (route.value.instance && route.value.instance !== next.device.id))
+    )
+      deferredSession = next.device.id;
+    else reveal(id, next.device.id);
   },
-  { immediate: true, flush: 'sync' },
+  { flush: 'sync' },
 );
 
-function saveLocal(value: LocalSettings) {
-  const id = route.value.product;
-  local.value[id] = value;
-  if (!props.previewOnly && !route.value.instance && id === 'gx-mouse')
-    navigate({ instance: 'local' });
-  try {
-    localStorage.setItem(storageKey(id), JSON.stringify(value));
-  } catch {
-    notice.value = '此预览仅在本次页面有效。';
+function updatePresence(value: ConnectionPresence) {
+  const previous = presence.value;
+  presence.value = value;
+  if (
+    value.targetSource &&
+    (value.targetSource !== previous.targetSource ||
+      (value.targetChoices.length > 1 && !previous.targetChoices.length))
+  ) {
+    pairError.value = '';
+    connectionOpen.value = true;
+  } else if (previous.targetSource && !value.targetSource && !busy.value) {
+    connectionOpen.value = false;
   }
 }
 function edit(config: MouseConfiguration) {
   if (ready.value) void registry.updateConfiguration(ready.value.device.uid, config);
 }
-function setModule(module: MouseModule | null) {
-  navigate({ advanced: module });
-}
-function pairDialog() {
-  pairError.value = '';
-  connectionOpen.value = true;
-}
-function saveSettings(settings: ConnectionSettings) {
-  connectionSettings.value = validateConnectionSettings(settings);
-  try {
-    localStorage.setItem('gx-driver-connection-v1', JSON.stringify(settings));
-  } catch {
-    /* optional browser storage */
-  }
-}
-async function connect(settings?: ConnectionSettings, mode: 'configure' | 'preview' = 'configure') {
+async function connect(operation: () => Promise<ConnectionResult>) {
   if (busy.value) return;
+  const revision = manualRevision;
   busy.value = true;
   pairError.value = '';
+  notice.value = '';
   try {
-    if (settings) {
-      saveSettings(settings);
-      if (!(await driver.pair(settings, mode)).length) return;
-    } else await driver.loadDemo();
-    connectionOpen.value = false;
-    notice.value = '';
+    const result = await operation();
+    if (result.kind === 'selected') {
+      if (result.instance) remembered.set(result.product, result.instance);
+      if (revision === manualRevision) reveal(result.product, result.instance);
+      deferredSession = '';
+      connectionOpen.value = false;
+    } else if (result.kind !== 'cancelled') {
+      connectionOpen.value = result.kind === 'targets' || result.kind === 'sources';
+    }
   } catch (error) {
     pairError.value = error instanceof Error ? error.message : String(error);
+    connectionOpen.value = true;
   } finally {
     busy.value = false;
   }
 }
-async function disconnect(uid: string) {
-  try {
-    await driver.disconnect(uid);
-  } catch (error) {
-    notice.value = error instanceof Error ? error.message : String(error);
-  }
+function pairDialog() {
+  pairError.value = '';
+  if (driver.webHidSupported && !presence.value.sources.length) void connect(() => driver.pair());
+  else connectionOpen.value = true;
+}
+function closeDialog() {
+  driver.dismissTargets();
+  connectionOpen.value = false;
 }
 
 onMounted(async () => {
   window.addEventListener('popstate', restoreRoute);
   window.addEventListener('hashchange', restoreRoute);
-  if (location.hash.startsWith('#/devices/')) writeOrbitRoute(route.value);
+  if (location.hash.startsWith('#/devices/') || new URL(location.href).searchParams.has('module'))
+    writeOrbitRoute(route.value);
   if (!props.previewOnly) {
     try {
-      await driver.initialize(
-        () => connectionSettings.value,
-        (message) => {
-          notice.value = message;
-        },
-        updatePresence,
-      );
+      await driver.initialize(updatePresence, (message) => {
+        notice.value = message;
+      });
     } catch (error) {
       notice.value = error instanceof Error ? error.message : String(error);
     }
   }
-  initialDiscovery = false;
-  // The interactive posters keep navigation available while authorized devices are read.
-  // Starting WebGL afterwards keeps shader compilation off the initial HID handshake.
   orbit.value?.loadModels();
 });
 onBeforeUnmount(() => {
@@ -305,67 +277,65 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <aside v-if="communicationTest || commandSession" class="loopback-banner" role="note">
-    <strong>USB 通信联调 · 协议 3.0</strong> · Profile、回报率和固定 CPI 使用当前 RAM 状态。
-    改键、宏、灯效和 Sensor 仅打印，GET 返回固定测试值；编辑值不代表硬件已应用。未接入 Flash
-    持久化。
-  </aside>
   <DeviceOrbit
     ref="orbit"
     :product="route.product"
     :studio="route.studio"
     :lights="lights"
+    :configurable-product="configurableProduct"
     :poster-root="posterRoot"
     @select="manualSelect"
     @open="openProduct"
     @back="back"
   >
     <template v-if="!previewOnly" #toolbar>
-      <button class="connect-orbit" type="button" aria-haspopup="dialog" @click="pairDialog">
-        <span v-if="deviceCount || waitingForMouse" class="status-dot"></span
-        >{{
-          deviceCount
-            ? '设备连接 · ' + deviceCount
-            : waitingForMouse
-              ? '接收器已连接 · 等待鼠标'
-              : '连接设备'
-        }}
+      <button
+        class="connect-orbit"
+        type="button"
+        aria-haspopup="dialog"
+        :title="presence.waiting && deviceCount ? '另有接收器正在等待鼠标' : undefined"
+        :disabled="busy"
+        @click="pairDialog"
+      >
+        <span v-if="deviceCount || presence.waiting" class="status-dot"></span>
+        {{ connectionLabel }}
       </button>
       <button
-        v-if="waitingForMouse || deviceCount"
+        v-if="presence.waiting || registry.connectedCount.value"
+        :disabled="busy || rediscovering"
         type="button"
         class="connect-orbit"
-        @click="driver.rediscover(connectionSettings).catch((error) => (pairError = String(error)))"
+        @click="rediscover"
       >
         重新发现鼠标
       </button>
     </template>
     <template v-if="route.studio">
-      <div v-if="usbPreviewSelected" class="instance-line">
-        <span role="status">USB 已识别 · {{ product.name }}</span>
+      <div v-if="productRecognized" class="instance-line">
+        <span role="status">已识别 · {{ product.name }}</span>
       </div>
       <div
-        v-if="!previewOnly && product.kind === 'mouse' && (instances.length || sessionMode)"
+        v-if="!previewOnly && product.kind === 'mouse' && instances.length"
         class="instance-line"
       >
-        <label
+        <label v-if="instances.length > 1"
           >当前设备
           <select
             aria-label="当前设备"
-            :value="route.instance || 'local'"
+            :value="route.instance"
             @change="selectInstance(($event.target as HTMLSelectElement).value)"
           >
-            <option value="local">本地预览</option>
-            <option v-if="sessionMode && !selected" :value="route.instance">等待设备连接</option>
+            <option v-if="!selected" disabled value="">选择已连接的鼠标</option>
             <option v-for="s in instances" :key="s.device.uid" :value="s.device.id">
-              {{ instanceDevice(s).name }} · {{ s.device.uid.slice(-6)
-              }}{{ s.device.source === 'demo' ? ' · 演示' : ''
-              }}{{
-                s.connectionState === 'connecting' ? ' · 读取中' : !identified(s) ? ' · 离线' : ''
-              }}
+              {{ instanceDevice(s).name }} · {{ shortUid(s.device.uid, instanceUids)
+              }}{{ !identified(s) ? ' · 离线' : '' }}
             </option>
           </select>
         </label>
+        <span v-else-if="selected"
+          >{{ instanceDevice(selected).name }} ·
+          {{ shortUid(selected.device.uid, instanceUids) }}</span
+        >
         <span v-if="ready" role="status">{{
           commandSession
             ? ready.errorMessage
@@ -378,132 +348,82 @@ onBeforeUnmount(() => {
             : ready.conflicted
               ? '草稿待确认'
               : ready.saving
-                ? communicationTest
-                  ? '模拟数据传输中'
-                  : '写入中'
+                ? '写入中'
                 : ready.dirty
-                  ? communicationTest
-                    ? '模拟快照待同步'
-                    : '待保存'
-                  : communicationTest
-                    ? '模拟快照已同步'
-                    : ready.device.source === 'demo'
-                      ? '演示设备已同步'
-                      : '设备已同步'
+                  ? '待保存'
+                  : '设备已同步'
         }}</span>
       </div>
+      <template v-if="!previewOnly && ready && product.kind === 'mouse'">
+        <QuickSettings
+          :key="ready.device.uid"
+          :saved-tab="quickTabs.get(ready.device.uid)"
+          :session="ready"
+          @tab="quickTabs.set(ready!.device.uid, $event)"
+          @test-light="orbit?.testLight()"
+          @update="edit"
+        />
+        <div v-if="commandSession" class="session-actions">
+          <button
+            type="button"
+            :disabled="ready.saving"
+            @click="registry.refreshConfiguration(ready.device.uid)"
+          >
+            重新读取
+          </button>
+        </div>
+        <div v-else class="session-actions">
+          <label
+            >写入方式
+            <select
+              aria-label="写入方式"
+              :value="ready.writeMode"
+              :disabled="ready.saving"
+              @change="
+                registry.setWriteMode(
+                  ready!.device.uid,
+                  ($event.target as HTMLSelectElement).value === 'preview'
+                    ? 'preview'
+                    : 'immediate',
+                )
+              "
+            >
+              <option value="immediate">立即保存</option>
+              <option value="preview" :disabled="!ready.previewSupported">预览后保存</option>
+            </select></label
+          >
+          <button
+            v-if="ready.writeMode === 'preview' || ready.dirty || ready.conflicted"
+            type="button"
+            :disabled="ready.saving || (!ready.dirty && !ready.conflicted)"
+            @click="registry.saveConfiguration(ready.device.uid)"
+          >
+            保存到设备
+          </button>
+          <button
+            v-if="ready.conflicted || ready.errorMessage"
+            type="button"
+            :disabled="ready.saving"
+            @click="registry.refreshConfiguration(ready.device.uid)"
+          >
+            重新读取
+          </button>
+        </div>
+      </template>
       <div
-        v-if="sessionMode && product.kind === 'mouse' && !ready"
+        v-else-if="product.kind === 'mouse' || product.kind === 'keyboard'"
         class="connection-state"
         role="status"
       >
-        {{ selected?.connectionState === 'connecting' ? '正在读取设备配置…' : '等待此设备连接' }}
-        <button
-          v-if="selected?.connectionState !== 'connecting'"
-          type="button"
-          class="gx-text-button"
-          @click="pairDialog"
-        >
-          连接设备
-        </button>
+        <span v-if="previewOnly">产品外观展示</span>
+        <span v-else-if="product.kind === 'keyboard'">键盘配置暂未开放。</span>
+        <span v-else-if="selected?.connectionState === 'connecting'">正在读取设备配置…</span>
+        <span v-else-if="selected">这只鼠标已离线，重新连接后可继续配置。</span>
+        <span v-else>连接 GX Mouse 后可调整 CPI、回报率和灯光。</span>
       </div>
-      <template v-else-if="product.configurable">
-        <template v-if="route.advanced && ready && product.kind === 'mouse'">
-          <button type="button" class="gx-text-button back-basic" @click="setModule(null)">
-            ← 常用设置
-          </button>
-          <MouseWorkspace
-            :key="ready.device.uid"
-            :capabilities="ready.capabilities"
-            :configuration="ready.configuration"
-            :device="sessionDevice!"
-            :dirty="ready.dirty"
-            :saving="ready.saving"
-            :write-mode="ready.writeMode"
-            :preview-supported="ready.previewSupported"
-            :conflicted="ready.conflicted"
-            :communication-test="communicationTest"
-            :configuration-persistence="ready.configurationPersistence"
-            :status="ready.status"
-            :active-module="route.advanced"
-            @update="edit"
-            @select-module="setModule"
-            @save="registry.saveConfiguration(ready!.device.uid)"
-            @write-mode="registry.setWriteMode(ready!.device.uid, $event)"
-            @reload="registry.refreshConfiguration(ready!.device.uid)"
-            @reset="registry.resetConfiguration(ready!.device.uid, $event)"
-            @disconnect="disconnect(ready!.device.uid)"
-          />
-        </template>
-        <template v-else>
-          <QuickSettings
-            :key="editorKey"
-            :saved-tab="quickTabs.get(editorKey)"
-            :product="product"
-            :local="local[product.id]!"
-            v-bind="ready && product.kind === 'mouse' ? { session: ready } : {}"
-            @tab="quickTabs.set(editorKey, $event)"
-            @test-light="orbit?.testLight()"
-            @local="saveLocal"
-            @update="edit"
-            @advanced="setModule('performance')"
-          />
-          <div v-if="ready && product.kind === 'mouse' && commandSession" class="session-actions">
-            <p>扩展项仅打印；编辑值是本地测试输入，重新读取可查看设备返回值。</p>
-            <button
-              type="button"
-              :disabled="ready.saving"
-              @click="registry.refreshConfiguration(ready.device.uid)"
-            >
-              重新读取
-            </button>
-          </div>
-          <div v-else-if="ready && product.kind === 'mouse'" class="session-actions">
-            <label
-              >写入方式
-              <select
-                aria-label="写入方式"
-                :value="ready.writeMode"
-                :disabled="ready.saving"
-                @change="
-                  registry.setWriteMode(
-                    ready!.device.uid,
-                    ($event.target as HTMLSelectElement).value === 'preview'
-                      ? 'preview'
-                      : 'immediate',
-                  )
-                "
-              >
-                <option value="immediate">
-                  {{ communicationTest ? '更新两份模拟快照' : '立即保存' }}
-                </option>
-                <option value="preview" :disabled="!ready.previewSupported">
-                  {{ communicationTest ? '仅更新模拟RAM' : '预览后保存' }}
-                </option>
-              </select></label
-            >
-            <button
-              v-if="ready.writeMode === 'preview' || ready.dirty || ready.conflicted"
-              type="button"
-              :disabled="ready.saving || (!ready.dirty && !ready.conflicted)"
-              @click="registry.saveConfiguration(ready.device.uid)"
-            >
-              {{ communicationTest ? '同步测试快照' : '保存到设备' }}
-            </button>
-            <button
-              v-if="ready.conflicted || ready.errorMessage"
-              type="button"
-              :disabled="ready.saving"
-              @click="registry.refreshConfiguration(ready.device.uid)"
-            >
-              重新读取
-            </button>
-          </div>
-        </template>
-      </template>
       <AudioPreview v-else :product="product" :poster-root="posterRoot" />
-      <p v-if="selected?.errorMessage" class="driver-error" role="alert">
-        {{ selected.errorMessage }}
+      <p v-if="ready?.errorMessage" class="driver-error" role="alert">
+        {{ ready.errorMessage }}
       </p>
     </template>
   </DeviceOrbit>
@@ -512,16 +432,14 @@ onBeforeUnmount(() => {
   </div>
   <ConnectionDialog
     v-if="connectionOpen"
-    :settings="connectionSettings"
+    :sources="presence.sources"
+    :targets="presence.targetChoices"
     :supported="driver.webHidSupported"
     :busy="busy"
     :error="pairError"
-    @connect="connect"
-    @demo="connect()"
-    @save="
-      saveSettings($event);
-      connectionOpen = false;
-    "
-    @close="connectionOpen = false"
+    @pair="connect(() => driver.pair())"
+    @source="(id) => connect(() => driver.connectSource(id))"
+    @target="(uid) => connect(() => driver.selectTarget(presence.targetSource, uid))"
+    @close="closeDialog"
   />
 </template>

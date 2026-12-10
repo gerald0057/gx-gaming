@@ -1,5 +1,5 @@
 import type { DeviceKind, DeviceSummary } from '@gx-gaming/device-contracts';
-import { HOVER_BREATH_MS } from './lighting.js';
+import { DETAIL_BREATH_MS, HOVER_BREATH_MS } from './lighting.js';
 
 export type ProductId = 'gx-mouse' | 'gx-mk' | 'gx-headset' | 'gx-mic';
 export interface ModelLight {
@@ -14,9 +14,16 @@ export interface Product {
   name: string;
   models: string[];
   type: string;
-  configurable: boolean;
-  previewLight?: ModelLight;
+  upcoming?: boolean;
+  defaultLight?: ModelLight;
 }
+const defaultGearLight: ModelLight = {
+  mode: 'breathing',
+  color: '#64e6c5',
+  brightness: 0.8,
+  periodMs: DETAIL_BREATH_MS,
+};
+
 export const devices: Product[] = [
   {
     id: 'gx-mouse',
@@ -24,7 +31,7 @@ export const devices: Product[] = [
     name: 'GX Mouse',
     models: ['GX-M1', 'GX-M2W'],
     type: '电竞鼠标',
-    configurable: true,
+    defaultLight: defaultGearLight,
   },
   {
     id: 'gx-mk',
@@ -32,7 +39,7 @@ export const devices: Product[] = [
     name: 'GX MK',
     models: [],
     type: '三模机械键盘',
-    configurable: true,
+    defaultLight: defaultGearLight,
   },
   {
     id: 'gx-headset',
@@ -40,7 +47,7 @@ export const devices: Product[] = [
     name: 'GX Headset',
     models: [],
     type: '电竞耳机 · 敬请期待',
-    configurable: false,
+    upcoming: true,
   },
   {
     id: 'gx-mic',
@@ -48,8 +55,8 @@ export const devices: Product[] = [
     name: 'GX Mic',
     models: [],
     type: '无线麦克风 · 敬请期待',
-    configurable: false,
-    previewLight: { mode: 'breathing', color: '#64e6c5', brightness: 1, periodMs: HOVER_BREATH_MS },
+    upcoming: true,
+    defaultLight: { mode: 'breathing', color: '#64e6c5', brightness: 1, periodMs: HOVER_BREATH_MS },
   },
 ];
 
@@ -68,7 +75,7 @@ export function productForDevice(device: DeviceSummary) {
 }
 
 // These models have no configuration session. Their exact USB product name
-// can select the local preview without opening the HID interface.
+// identifies their showroom model without opening the HID interface.
 export function previewForUsbName(name: string) {
   return devices.find((product) => product.kind !== 'mouse' && matchesModel(product, name))?.id;
 }

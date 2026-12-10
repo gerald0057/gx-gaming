@@ -1,5 +1,7 @@
 import { devices } from './devices.js';
+import { orbitLayout, posterPose } from './layout.js';
 import { createPosters } from './posters.js';
+import { drawShadows } from './ground.js';
 
 const wrap = (slot) => ((slot % devices.length) + devices.length) % devices.length;
 const clamp = (x, min, max) => Math.max(min, Math.min(max, x));
@@ -20,6 +22,10 @@ export function mountOrbit(root, { onSelect, onOpen, onBack }) {
   }
   const surface = root.querySelector('#scene');
   const canvas = root.querySelector('#stage');
+  const shadows = root.querySelector('.ground-shadows');
+  const marker = surface.querySelector('.configuration-marker');
+  const glyph = marker.querySelector('.config-glyph');
+  let configurable = -1;
   const caption = root.querySelector('.product');
   const nameLabel = root.querySelector('#model');
   const typeLabel = root.querySelector('#detail');
@@ -85,11 +91,44 @@ export function mountOrbit(root, { onSelect, onOpen, onBack }) {
     animations.set(channel, requestAnimationFrame(tick));
   }
 
+  function redrawGround() {
+    if (!shadows.hidden) drawShadows(shadows, width, height, phase, state);
+  }
   function renderScene() {
+    redrawGround();
     if (viewer) viewer.setView(phase, state);
     else posters.draw(width, height, phase, state);
   }
+  // Keep the light on the ground even when the product lifts on hover. Both
+  // renderers fit their models using this same unlifted camera projection.
+  function placeMarker() {
+    if (configurable < 0) return;
+    const layout = orbitLayout(width, height);
+    const pose = posterPose(width, height, configurable, phase, layout);
+    const breadth = pose.width * 1.18;
+    marker.style.left = pose.x + 'px';
+    marker.style.top = pose.y + pose.width * (0.182 - 0.057 * layout.wide) + 'px';
+    marker.style.width = breadth + 'px';
+    marker.style.height = breadth * Math.sin((layout.elevation * Math.PI) / 180) * 0.89 + 'px';
+    marker.style.setProperty('--depth-opacity', 0.32 + 0.68 * pose.near ** 3);
+  }
+  function markerState() {
+    const front =
+      configurable === wrap(slot) &&
+      !inStudio &&
+      state.detailIndex < 0 &&
+      !pointer?.dragging &&
+      Math.abs(phase - slot) < 0.08;
+    marker.toggleAttribute('data-front', front);
+    marker.toggleAttribute('data-hover', front && state.hoverTarget === configurable);
+    surface.toggleAttribute('data-configurable', front);
+    const product = devices[wrap(Math.round(phase))];
+    const label = (front ? '配置 ' : '打开 ') + product.name + '。使用左右方向键切换设备。';
+    if (surface.getAttribute('aria-label') !== label) surface.setAttribute('aria-label', label);
+  }
   function draw(direction = 0) {
+    placeMarker();
+    markerState();
     renderScene();
     const seat = Math.round(phase);
     const i = wrap(seat);
@@ -97,7 +136,6 @@ export function mountOrbit(root, { onSelect, onOpen, onBack }) {
       captionIndex = i;
       nameLabel.textContent = devices[i].name;
       typeLabel.textContent = devices[i].type;
-      surface.setAttribute('aria-label', '打开 ' + devices[i].name + '。使用左右方向键切换设备。');
     }
     const offset = phase - seat;
     const visibility = reduced.matches ? 1 : smooth(clamp(1 - 2 * Math.abs(offset), 0, 1));
@@ -109,6 +147,7 @@ export function mountOrbit(root, { onSelect, onOpen, onBack }) {
   function hover(i, instant = false) {
     if (i === state.hoverTarget && !instant) return;
     state.hoverTarget = i;
+    markerState();
     renderScene();
     surface.dataset.hovered = devices[i]?.id || '';
     const before = state.hovered;
@@ -139,6 +178,7 @@ export function mountOrbit(root, { onSelect, onOpen, onBack }) {
 
   function settle(next, { snap = false, notify = true, released = false } = {}) {
     pointer = undefined;
+    marker.removeAttribute('data-pressed');
     surface.classList.remove('dragging');
     hover(-1, true);
     slot = next;
@@ -175,6 +215,7 @@ export function mountOrbit(root, { onSelect, onOpen, onBack }) {
     const i = wrap(slot);
     const device = devices[i];
     inStudio = open;
+    markerState();
     state.triggeredAt = null;
     root.dataset.view = open ? 'studio' : 'orbit';
     nav.inert = open;
@@ -189,8 +230,8 @@ export function mountOrbit(root, { onSelect, onOpen, onBack }) {
       state.hoverTarget = -1;
       surface.dataset.hovered = '';
       state.detailIndex = i;
-      state.light = device.previewLight ?? state.galleryLights[i];
-      studio.classList.toggle('studio-preview', !device.configurable);
+      state.light = state.galleryLights[i] ?? device.defaultLight;
+      studio.classList.toggle('studio-upcoming', Boolean(device.upcoming));
       root.querySelector('#studio-type').textContent = device.type;
       studioName.textContent = device.name;
       studio.hidden = false;
@@ -217,6 +258,7 @@ export function mountOrbit(root, { onSelect, onOpen, onBack }) {
         }
         studio.hidden = true;
         state.detailIndex = -1;
+        markerState();
         state.light = null;
         renderScene();
       },
@@ -249,20 +291,29 @@ export function mountOrbit(root, { onSelect, onOpen, onBack }) {
   }
 
   function pick(x, y) {
+    if (marker.hasAttribute('data-front')) {
+      const rect = glyph.getBoundingClientRect();
+      if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom)
+        return configurable;
+    }
     return viewer ? viewer.pick(x, y) : posters.pick(x, y);
   }
   listen(surface, 'pointerdown', (e) => {
     if (inStudio || !e.isPrimary || e.button !== 0) return;
+    const hit = pick(e.clientX, e.clientY);
+    const configPress = marker.hasAttribute('data-front') && hit === configurable;
     pointer = {
       id: e.pointerId,
       x: e.clientX,
       y: e.clientY,
-      hit: pick(e.clientX, e.clientY),
+      hit,
+      configPress,
       dragging: false,
       moved: false,
       origin: phase,
       travel: 0,
     };
+    marker.toggleAttribute('data-pressed', configPress);
     surface.setPointerCapture(e.pointerId);
   });
   listen(surface, 'pointermove', (e) => {
@@ -274,7 +325,10 @@ export function mountOrbit(root, { onSelect, onOpen, onBack }) {
     if (e.pointerId !== pointer.id) return;
     const dx = e.clientX - pointer.x,
       dy = e.clientY - pointer.y;
-    if (Math.hypot(dx, dy) > 7) pointer.moved = true;
+    if (Math.hypot(dx, dy) > 7) {
+      pointer.moved = true;
+      marker.removeAttribute('data-pressed');
+    }
     if (!pointer.dragging) {
       if (Math.abs(dx) < 6 || Math.abs(dx) <= Math.abs(dy)) return;
       pointer.dragging = true;
@@ -297,6 +351,7 @@ export function mountOrbit(root, { onSelect, onOpen, onBack }) {
     if (!pointer || pointer.id !== e.pointerId) return;
     const gesture = pointer;
     pointer = undefined;
+    marker.removeAttribute('data-pressed');
     surface.classList.remove('dragging');
     if (gesture.dragging) {
       let next = Math.round(gesture.origin + gesture.travel);
@@ -305,6 +360,7 @@ export function mountOrbit(root, { onSelect, onOpen, onBack }) {
         next += Math.sign(gesture.travel);
       settle(next, { released: true });
     } else if (!cancelled && !gesture.moved && gesture.hit >= 0) {
+      if (gesture.configPress && configurable !== gesture.hit) return;
       const end = pick(e.clientX, e.clientY);
       if (end === gesture.hit || end < 0) openDevice(gesture.hit);
     }
@@ -340,7 +396,9 @@ export function mountOrbit(root, { onSelect, onOpen, onBack }) {
   const observer = new ResizeObserver(() => {
     width = surface.clientWidth;
     height = surface.clientHeight;
+    placeMarker();
     if (!viewer) renderScene();
+    else redrawGround();
   });
   observer.observe(surface);
   listen(reduced, 'change', () => {
@@ -394,6 +452,18 @@ export function mountOrbit(root, { onSelect, onOpen, onBack }) {
       if (window.WebGL2RenderingContext) void enhance();
     },
     setRoute,
+    redrawGround,
+    setConfigurable(id) {
+      configurable = devices.findIndex((d) => d.id === id);
+      marker.hidden = configurable < 0;
+      if (id) marker.dataset.product = id;
+      else {
+        delete marker.dataset.product;
+        marker.removeAttribute('data-pressed');
+      }
+      placeMarker();
+      markerState();
+    },
     testLight() {
       if (!inStudio || state.light?.mode !== 'reactive') return;
       state.triggeredAt = performance.now();
@@ -402,7 +472,7 @@ export function mountOrbit(root, { onSelect, onOpen, onBack }) {
     setLights(lights) {
       state.galleryLights = lights;
       const i = state.detailIndex;
-      if (i >= 0) state.light = devices[i].previewLight ?? lights[i];
+      if (i >= 0) state.light = lights[i] ?? devices[i].defaultLight;
       renderScene();
     },
     dispose,

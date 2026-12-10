@@ -668,6 +668,24 @@ async function createDefinition(
     capabilities: caps.value,
     configuration,
     configurationPersistence: 'none',
+    canCoalesceUpdate(previous, next) {
+      // Compare everything except the explicitly replaceable parameters. CPI
+      // tables/XY, buttons, profile metadata/order and macros remain barriers.
+      const transactions = (value: MouseConfiguration) => ({
+        ...value,
+        profiles: value.profiles.map((profile) => ({
+          ...profile,
+          settings: {
+            ...profile.settings,
+            lighting: null,
+            sensor: null,
+            reportRate: 0,
+            activeCpiStage: 0,
+          },
+        })),
+      });
+      return same(transactions(previous), transactions(next));
+    },
     readStatus: async () =>
       caps.value.battery
         ? batteryStatus(await operationTarget().request(Command.GET_BATTERY, undefined))

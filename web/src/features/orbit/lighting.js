@@ -37,13 +37,14 @@ export function createLampPreview() {
     const base = brightness(gallery);
     const config = light ?? gallery;
     const peak = brightness(config);
-    const demo = hovered && detail === 0;
-    if (demo && hoverStart === null) {
+    const galleryHover = hovered && detail === 0;
+    if (galleryHover && hoverStart === null) {
       hoverStart = now;
       hoverLevel = base;
-    } else if (!demo) hoverStart = null;
+    } else if (!galleryHover) hoverStart = null;
     let level = base;
-    if (demo) level = reduced ? 1 : breathLevel(now - hoverStart, HOVER_BREATH_MS, hoverLevel);
+    if (galleryHover)
+      level = reduced ? 1 : breathLevel(now - hoverStart, HOVER_BREATH_MS, hoverLevel);
 
     const breathe = !reduced && detail > 0 && peak > 0 && config?.mode === 'breathing';
     const nextPeriod = detailBreathPeriod(config);
@@ -51,7 +52,7 @@ export function createLampPreview() {
       detailStart = now;
       detailLevel = Math.min(1, (last ?? base) / peak);
     } else if (breathe && nextPeriod !== period) {
-      // Keep both brightness and direction when the period slider moves.
+      // Keep both brightness and direction when the effect speed changes.
       detailStart = now - ((now - detailStart) * nextPeriod) / period;
     } else if (!breathe) detailStart = null;
     period = nextPeriod;
@@ -74,7 +75,7 @@ export function createLampPreview() {
       level,
       animated:
         !reduced &&
-        (demo ||
+        (galleryHover ||
           breathe ||
           (detail > 0 && peak > 0 && (config?.mode === 'spectrum' || reaction > 0))),
     };

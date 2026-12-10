@@ -3,12 +3,16 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import wordmark from '../../assets/gx-gaming-wordmark.png';
 import type { ProductId, ModelLight } from './devices';
 import { mountOrbit } from './controller.js';
+import ConfigurationMarker from './ConfigurationMarker.vue';
 import './style.css';
+import './ground.css';
 const props = defineProps<{
   product: ProductId;
   studio: boolean;
+  configurableProduct: ProductId | null;
   lights: (ModelLight | null)[];
   posterRoot: string;
+  originalFloor?: boolean;
 }>();
 const emit = defineEmits<{ select: [id: ProductId]; open: [id: ProductId]; back: [] }>();
 const root = ref<HTMLElement>();
@@ -19,6 +23,7 @@ onMounted(() => {
     onOpen: (id: ProductId) => emit('open', id),
     onBack: () => emit('back'),
   });
+  orbit.setConfigurable(props.configurableProduct);
   orbit.setLights(props.lights);
   orbit.setRoute(props.product, props.studio, true);
 });
@@ -30,6 +35,16 @@ watch(
   () => props.lights,
   (lights) => orbit?.setLights(lights),
 );
+watch(
+  () => props.configurableProduct,
+  (id) => orbit?.setConfigurable(id),
+);
+// Only the design comparison toggles this at rest. Wait for `hidden` to update.
+watch(
+  () => props.originalFloor,
+  () => orbit?.redrawGround(),
+  { flush: 'post' },
+);
 defineExpose({
   loadModels: () => orbit?.loadModels(),
   testLight: () => orbit?.testLight(),
@@ -37,9 +52,18 @@ defineExpose({
 onBeforeUnmount(() => orbit?.dispose());
 </script>
 <template>
-  <main ref="root" class="orbit" aria-label="Device carousel">
+  <main
+    ref="root"
+    class="orbit"
+    :class="{ 'grazing-light': !originalFloor }"
+    aria-label="Device carousel"
+  >
     <div class="atmosphere" aria-hidden="true"></div>
-    <div class="floor" aria-hidden="true"><i></i><i></i></div>
+    <div class="floor" aria-hidden="true">
+      <div v-for="ring in 2" :key="ring" class="floor-track"><i></i></div>
+    </div>
+    <div class="studio-surface" :hidden="originalFloor" aria-hidden="true"></div>
+    <canvas class="ground-shadows" :hidden="originalFloor" aria-hidden="true"></canvas>
     <header class="masthead">
       <img class="wordmark" :src="wordmark" alt="GX Gaming" />
       <button id="back-orbit" type="button" lang="zh-CN" hidden>
@@ -55,6 +79,7 @@ onBeforeUnmount(() => orbit?.dispose());
       aria-label="打开 GX Mouse。使用左右方向键切换设备。"
       tabindex="0"
     >
+      <ConfigurationMarker />
       <div class="projections" aria-hidden="true">
         <div class="projection" data-projection="0">
           <img :src="posterRoot + 'gx-mouse.webp'" alt="" draggable="false" />
@@ -81,7 +106,7 @@ onBeforeUnmount(() => orbit?.dispose());
     <p class="hint">
       <svg viewBox="0 0 28 16" fill="none" aria-hidden="true">
         <path d="M2 8h24M6 4 2 8l4 4m16-8 4 4-4 4" /></svg
-      ><span lang="zh-CN">拖动旋转 · 点击设备</span>
+      ><span lang="zh-CN">拖动旋转<span class="open-hint"> · 点击设备</span></span>
     </p>
     <section id="studio" class="studio" aria-labelledby="studio-name" lang="zh-CN" hidden inert>
       <div class="studio-hero">

@@ -98,14 +98,8 @@ const factoryReset = (): void => {
     <header class="mouse-workspace__header">
       <div>
         <span
-          >{{
-            communicationTest
-              ? 'COMMUNICATION TEST'
-              : device.source === 'demo'
-                ? 'DEMO DEVICE'
-                : 'CONNECTED DEVICE'
-          }}
-          / {{ device.connectionMode.toUpperCase() }}</span
+          >{{ communicationTest ? 'COMMUNICATION TEST' : 'CONNECTED DEVICE' }} /
+          {{ device.connectionMode.toUpperCase() }}</span
         >
         <h2 id="mouse-workspace-title">{{ device.name }}</h2>
         <p>{{ device.model }} · {{ device.uid }} · FW {{ device.firmwareVersion }}</p>

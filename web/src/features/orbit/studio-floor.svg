@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 900" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="cove" x2=".05" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#14191c"/>
+      <stop offset=".17" stop-color="#191e21"/>
+      <stop offset=".26" stop-color="#242a2d"/>
+      <stop offset=".43" stop-color="#2c3235"/>
+      <stop offset=".8" stop-color="#262b2e"/>
+      <stop offset="1" stop-color="#181d20"/>
+    </linearGradient>
+    <radialGradient id="fill" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="matrix(825 -200 15 225 1045 374)">
+      <stop stop-color="#bec8ce" stop-opacity=".24"/>
+      <stop offset=".44" stop-color="#9ba7b0" stop-opacity=".18"/>
+      <stop offset="1" stop-color="#88979e" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="key" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="matrix(759 -249 44 102 990 432)">
+      <stop stop-color="#d4dade" stop-opacity=".29"/>
+      <stop offset=".44" stop-color="#c2cbd1" stop-opacity=".24"/>
+      <stop offset=".72" stop-color="#b6c1c8" stop-opacity=".12"/>
+      <stop offset="1" stop-color="#a7b6bd" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="bounce" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="matrix(495 -161 30 143 526 616)">
+      <stop stop-color="#a0a8ad" stop-opacity=".17"/>
+      <stop offset="1" stop-color="#8d969c" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="edge" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="matrix(1070 -160 45 710 848 460)">
+      <stop offset=".4" stop-color="#080d10" stop-opacity="0"/>
+      <stop offset="1" stop-color="#080d10" stop-opacity=".69"/>
+    </radialGradient>
+  </defs>
+  <path fill="url(#cove)" d="M0 0h1440v900H0z"/>
+  <path fill="url(#fill)" d="M0 0h1440v900H0z"/>
+  <path fill="url(#bounce)" d="M0 0h1440v900H0z"/>
+  <path fill="url(#key)" d="M0 0h1440v900H0z"/>
+  <path fill="url(#edge)" d="M0 0h1440v900H0z"/>
+</svg>
