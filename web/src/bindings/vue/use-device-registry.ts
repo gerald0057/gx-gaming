@@ -1,5 +1,5 @@
 import { computed, onScopeDispose, shallowRef } from 'vue';
-import type { DeviceManager } from '@gx-gaming/device-runtime';
+import type { DeviceManager, DeviceSession } from '@gx-gaming/device-runtime';
 import type { ConfigurationWriteMode, DeviceSessionSnapshot } from '@gx-gaming/device-contracts';
 
 /** Vue owns subscriptions, not the device state machine. */
@@ -7,25 +7,53 @@ export function useDeviceRegistry<TConfiguration, TCapabilities>(
   manager: DeviceManager<TConfiguration, TCapabilities>,
 ) {
   const sessions = shallowRef<DeviceSessionSnapshot<TConfiguration, TCapabilities>[]>([]);
-  const errors = new Map<string, string>();
+  // A UID can survive rediscovery; an error belongs to one session/connection only.
+  const contexts = new Map<
+    string,
+    {
+      session: DeviceSession<TConfiguration, TCapabilities>;
+      connectionState: DeviceSessionSnapshot<TConfiguration, TCapabilities>['connectionState'];
+      error?: string;
+    }
+  >();
+  let disposed = false;
   const refresh = () => {
-    sessions.value = manager.getSnapshots().map((snapshot) => ({
-      ...snapshot,
-      errorMessage: errors.get(snapshot.device.uid) ?? snapshot.errorMessage,
-    }));
+    if (disposed) return;
+    for (const uid of contexts.keys()) {
+      if (!manager.getSession(uid)) contexts.delete(uid);
+    }
+    sessions.value = manager.getSnapshots().map((snapshot) => {
+      const uid = snapshot.device.uid;
+      const session = manager.getSession(uid)!;
+      let context = contexts.get(uid);
+      if (
+        !context ||
+        context.session !== session ||
+        context.connectionState !== snapshot.connectionState
+      ) {
+        context = { session, connectionState: snapshot.connectionState };
+        contexts.set(uid, context);
+      }
+      return { ...snapshot, errorMessage: context.error ?? snapshot.errorMessage };
+    });
   };
   const unsubscribe = manager.subscribe(refresh);
   const perform = async (uid: string, operation: () => Promise<void>) => {
-    errors.delete(uid);
+    if (disposed) return;
+    const context = contexts.get(uid);
+    if (context) delete context.error;
     try {
       await operation();
     } catch (error) {
-      errors.set(uid, error instanceof Error ? error.message : String(error));
+      if (!disposed && context && contexts.get(uid) === context)
+        context.error = error instanceof Error ? error.message : String(error);
     }
     refresh();
   };
   onScopeDispose(() => {
+    disposed = true;
     unsubscribe();
+    contexts.clear();
   });
   return {
     sessions,
@@ -33,7 +61,7 @@ export function useDeviceRegistry<TConfiguration, TCapabilities>(
       () => sessions.value.filter((s) => s.connectionState === 'ready').length,
     ),
     async initialize() {
-      errors.clear();
+      contexts.clear();
       await manager.initialize();
     },
     async updateConfiguration(uid: string, configuration: TConfiguration) {
